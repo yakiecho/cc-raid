@@ -180,7 +180,8 @@ end
 function proxy.getFreeSpace(path)
   if remote(path) ~= nil then
     local _, free = client:capacity()
-    return free or 0
+    if type(free) ~= "number" then return 0 end
+    return free
   end
   return native.getFreeSpace(path)
 end
