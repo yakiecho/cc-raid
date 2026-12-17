@@ -3,12 +3,13 @@ return {
   protocol = "ccraid-v1",
   chunk_size = 16384,
   worker_count = 4,
-  lock_timeout = 0, -- seconds; 0 waits indefinitely
+  lock_timeout = 0,
   security = {
     mode = "token", -- off | token | allowlist
     token = "CHANGE-THIS-TO-A-LONG-RANDOM-SECRET",
-    allowed_ids = {}, -- used by allowlist, e.g. { 12, 14 }
+    allowed_ids = {}, -- client computer IDs, master-side allowlist
+    allowed_node_ids = {}, -- storage node computer IDs, master-side allowlist
   },
-  master_id = 0, -- set on clients
+  master_id = 0, -- set on clients and storage nodes
   node_id = nil, -- optional stable ID on storage nodes
 }
