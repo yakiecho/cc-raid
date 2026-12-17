@@ -53,7 +53,6 @@ local config = {
   security = { mode = mode, token = token, allowed_ids = allowed, allowed_node_ids = allowedNodes },
 }
 local h = fs.open("config.lua", "w")
-h.write("return " .. textutils.serialize(config) .. "
-")
+h.write("return " .. textutils.serialize(config) .. "\\n")
 h.close()
 print("Saved config.lua. Run startup.lua.")
