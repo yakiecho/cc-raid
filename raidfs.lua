@@ -306,8 +306,7 @@ function proxy.complete(path, location, options, includeDirs)
   for _, item in ipairs(entries) do
     if item.name:sub(1, #partial) == partial and (showHidden or item.name:sub(1, 1) ~= ".") then
       if item.type == "directory" then
-        if includeDirectories then results[#results + 1] = item.name end
-        results[#results + 1] = item.name .. "/"
+        if includeDirectories then results[#results + 1] = item.name .. "/" end
       elseif includeFiles then
         results[#results + 1] = item.name
       end
