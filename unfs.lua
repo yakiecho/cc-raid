@@ -1,4 +1,4 @@
-local RAIDFS = dofile("raidfs.lua")
+local RAIDFS
 
 local M = {}
 local installed = false
@@ -51,6 +51,7 @@ function M.install(options)
 
   local native = _G.fs
   if type(native) ~= "table" then error("unfs: global fs table is unavailable", 0) end
+  RAIDFS = dofile("raidfs.lua")
   adapter = RAIDFS.wrap()
 
   -- Keep the original fs table identity. Existing references to _G.fs remain valid.
