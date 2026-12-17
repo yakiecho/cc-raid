@@ -48,7 +48,7 @@ Rednet does not encrypt traffic. A token is an access check, not transport encry
 
 RAID-0 stripes file data across available storage nodes. It improves aggregate capacity and throughput, but has no redundancy. Losing one participating disk/node can make files incomplete or unavailable. Keep independent backups.
 
-The implementation uses a configurable chunk size and records the node and chunk placement in the master metadata. A file write is staged as temporary chunks and published in metadata only after every chunk is written successfully.
+The implementation uses a configurable chunk size and records the node and chunk placement in the master metadata. A file write is staged as temporary chunks and published in metadata only after every chunk is written successfully. The metadata database lives on the master computer at `.ccraid/metadata.db`. Back it up together with the storage media. Without this file, the chunk placement map is lost.
 
 ## Locking
 
