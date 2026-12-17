@@ -145,6 +145,7 @@ local function handle(sender, packet)
 
   if op == "write" then
     if type(packet.data) ~= "string" or path == "" then return { ok = false, error = "invalid write" } end
+    if isDirectory(path) then return { ok = false, error = "path is a directory" } end
     local result, err = locks:with("file:" .. path, function()
       local entry, writeErr = stripeWrite(packet.data)
       if not entry then error(writeErr, 0) end
