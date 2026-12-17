@@ -175,6 +175,7 @@ local function worker()
         discoverNode(item.sender, item.packet)
       else
         local ok, response = pcall(handle, item.sender, item.packet)
+        if not ok and response == "Terminated" then error("Terminated", 0) end
         if not ok then response = { ok = false, error = tostring(response) } end
         response.request_id = item.packet.request_id
         rednet.send(item.sender, response, cfg.protocol .. "-reply")
