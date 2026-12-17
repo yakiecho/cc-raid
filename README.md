@@ -21,7 +21,18 @@ Copy the repository files to each participating computer. Configure `config.lua`
 
 Run `setup.lua` to generate a local config, then run `startup.lua` or the role script manually.
 
-Each storage computer must have a modem and at least one disk drive with a data disk inserted. Give each disk a unique label if you want easier identification.
+Each storage computer must have a modem and at least one disk drive with a data disk inserted. Give each disk a unique label if you want easier identification. Configure the storage node with the master computer ID. The master and node must use the same token when security is enabled.
+
+A client example:
+
+```lua
+local RAID = dofile("client.lua").new({ master_id = 10 })
+assert(RAID:write("notes/hello.txt", "Hello from CC:Tweaked"))
+local contents = assert(RAID:read("notes/hello.txt"))
+print(contents)
+```
+
+Replace `10` with the actual master computer ID. The API accepts string data and returns string data.
 
 ## Security
 
@@ -41,7 +52,7 @@ The implementation uses a configurable chunk size and records the node and chunk
 
 ## Locking
 
-The master uses FIFO, cooperative locks. Conflicting operations wait for the lock to be released. They do not fail with a "busy" error. Readers share a read lock; writers require an exclusive lock. Lock waits are bounded only by the optional configured timeout (zero means wait indefinitely).
+The master uses FIFO, cooperative exclusive locks per file. Conflicting operations wait for the lock to be released. They do not fail with a "busy" error. Reads and writes to the same file are serialized to keep the first implementation predictable. Lock waits are bounded only by the optional configured timeout (zero means wait indefinitely).
 
 ## Limitations
 
