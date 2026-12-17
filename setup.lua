@@ -38,14 +38,14 @@ if mode == "allowlist" and role == "master" then
   end
 end
 
-local config = {
+local mountpoint = ask("RAID mountpoint", "/raid")\nif mountpoint == "" or mountpoint:sub(1, 1) ~= "/" then error("Mountpoint must be an absolute path", 0) end\n\nlocal config = {
   role = role,
   protocol = "ccraid-v1",
   chunk_size = chunkSize,
   worker_count = 4,
   lock_timeout = 0,
   request_timeout = 30,
-  master_id = masterId,
+  filesystem = { enabled = true, mode = "transparent", mountpoint = mountpoint },\n  master_id = masterId,
   security = { mode = mode, token = token, allowed_ids = allowed, allowed_node_ids = allowedNodes },
 }
 local h = fs.open("config.lua", "w")
