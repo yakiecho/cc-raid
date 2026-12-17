@@ -11,6 +11,11 @@ return {
     allowed_ids = {}, -- client computer IDs, master-side allowlist
     allowed_node_ids = {}, -- storage node computer IDs, master-side allowlist
   },
-  filesystem = {\n    enabled = true,\n    mode = "transparent", -- transparent | strict | disabled\n    mountpoint = "/raid",\n  },\n  master_id = 0, -- set on clients and storage nodes
+  filesystem = {
+    enabled = true,
+    mode = "transparent", -- transparent | strict | disabled
+    mountpoint = "/raid",
+  },
+  master_id = 0, -- set on clients and storage nodes
   node_id = nil, -- optional stable ID on storage nodes
 }
