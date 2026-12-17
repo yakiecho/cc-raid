@@ -1,0 +1,216 @@
+local Client = dofile("client.lua")
+local cfg = dofile("lib/common.lua").loadConfig()
+local client = Client.new({ master_id = cfg.master_id, timeout = cfg.request_timeout or 30 })
+local native = fs
+local PREFIX = "/raid"
+
+local function remote(path)
+  if type(path) ~= "string" then return nil end
+  path = path:gsub("\\", "/")
+  path = path:gsub("/+$", "")
+  if path == PREFIX then return "" end
+  if path:sub(1, #PREFIX + 1) == PREFIX .. "/" then
+    local value = path:sub(#PREFIX + 2)
+    if value:find("/../", 1, true) or value == ".." or value:sub(1,3) == "../" then return nil end
+    return value
+  end
+  return nil
+end
+
+local function check(ok, err)
+  if not ok then error(err or "RAID filesystem operation failed", 3) end
+  return ok
+end
+
+local function openRemote(path, mode)
+  mode = mode or "r"
+  local writing = mode:find("w", 1, true) or mode:find("a", 1, true)
+  local reading = mode:find("r", 1, true) or not writing
+  local data = ""
+  if mode:find("a", 1, true) or mode:find("r", 1, true) then
+    local exists = client:exists(path)
+    if exists then
+      local result, err = client:read(path)
+      if not result then return nil, err end
+      data = result
+    elseif not writing then
+      return nil
+    end
+  end
+  if mode:find("w", 1, true) then data = "" end
+  local position = mode:find("a", 1, true) and (#data + 1) or 1
+  local dirty, closed = writing and mode:find("w", 1, true) ~= nil, false
+
+  local handle = {}
+  function handle.read(count)
+    if closed then error("attempt to use a closed file", 2) end
+    if count == nil then
+      if position > #data then return nil end
+      local byte = data:byte(position)
+      position = position + 1
+      return byte
+    end
+    if count < 0 then error("count must be non-negative", 2) end
+    if position > #data then return nil end
+    local value = data:sub(position, position + count - 1)
+    position = position + #value
+    return value
+  end
+  function handle.readAll()
+    if closed then error("attempt to use a closed file", 2) end
+    local value = data:sub(position)
+    position = #data + 1
+    return value
+  end
+  function handle.readLine()
+    if closed then error("attempt to use a closed file", 2) end
+    if position > #data then return nil end
+    local ending = data:find("\n", position, true)
+    local value
+    if ending then value = data:sub(position, ending - 1); position = ending + 1
+    else value = data:sub(position); position = #data + 1 end
+    if value:sub(-1) == "\r" then value = value:sub(1, -2) end
+    return value
+  end
+  local function append(value)
+    if closed then error("attempt to use a closed file", 2) end
+    if not writing then error("attempt to write to a file opened for reading", 2) end
+    if type(value) == "number" then value = string.char(value) end
+    if type(value) ~= "string" then error("bad argument #1 (string expected)", 2) end
+    data = data:sub(1, position - 1) .. value .. data:sub(position + #value)
+    position = position + #value
+    dirty = true
+  end
+  function handle.write(value) append(value) end
+  function handle.writeLine(value) append(tostring(value) .. "\n") end
+  function handle.flush()
+    if closed then error("attempt to use a closed file", 2) end
+    if writing and dirty then
+      check(client:write(path, data))
+      dirty = false
+    end
+  end
+  function handle.close()
+    if closed then return end
+    if writing and dirty then handle.flush() end
+    closed = true
+  end
+  return handle
+end
+
+local proxy = {}
+setmetatable(proxy, { __index = native })
+
+function proxy.open(path, mode)
+  local target = remote(path)
+  if target == nil then return native.open(path, mode) end
+  if target == "" then return nil, "is a directory" end
+  return openRemote(target, mode)
+end
+function proxy.exists(path)
+  local target = remote(path)
+  if target == nil then return native.exists(path) end
+  if target == "" then return true end
+  local value, err = client:exists(target)
+  if err then return false end
+  return value
+end
+function proxy.isDir(path)
+  local target = remote(path)
+  if target == nil then return native.isDir(path) end
+  if target == "" then return true end
+  local value, err = client:isDir(target)
+  if err then return false end
+  return value
+end
+function proxy.list(path)
+  local target = remote(path)
+  if target == nil then return native.list(path) end
+  local entries, err = client:list(target)
+  check(entries, err)
+  local names = {}
+  for _, item in ipairs(entries) do names[#names + 1] = item.name end
+  return names
+end
+function proxy.makeDir(path)
+  local target = remote(path)
+  if target == nil then return native.makeDir(path) end
+  check(client:mkdir(target))
+end
+function proxy.delete(path)
+  local target = remote(path)
+  if target == nil then return native.delete(path) end
+  check(client:delete(target))
+end
+function proxy.move(path, dest)
+  local source, target = remote(path), remote(dest)
+  if source == nil and target == nil then return native.move(path, dest) end
+  if source == nil or target == nil then error("cannot move files between local and RAID filesystems", 2) end
+  check(client:move(source, target))
+end
+function proxy.copy(path, dest)
+  local source, target = remote(path), remote(dest)
+  if source == nil and target == nil then return native.copy(path, dest) end
+  if source == nil or target == nil then error("cannot copy files between local and RAID filesystems", 2) end
+  check(client:copy(source, target))
+end
+function proxy.getSize(path)
+  local target = remote(path)
+  if target == nil then return native.getSize(path) end
+  local stat, err = client:stat(target)
+  check(stat, err)
+  return stat.size or 0
+end
+function proxy.getDrive(path)
+  if remote(path) ~= nil then return "raid" end
+  return native.getDrive(path)
+end
+function proxy.isReadOnly(path)
+  if remote(path) ~= nil then return false end
+  return native.isReadOnly(path)
+end
+function proxy.getFreeSpace(path)
+  if remote(path) ~= nil then return math.huge end
+  return native.getFreeSpace(path)
+end
+function proxy.getCapacity(path)
+  if remote(path) ~= nil then return math.huge end
+  return native.getCapacity(path)
+end
+function proxy.isDriveRoot(path)
+  if remote(path) ~= nil then return path:gsub("/+$", "") == PREFIX end
+  return native.isDriveRoot(path)
+end
+function proxy.attributes(path)
+  local target = remote(path)
+  if target == nil then return native.attributes(path) end
+  local stat, err = client:stat(target)
+  check(stat, err)
+  return {
+    isDir = stat.type == "directory",
+    size = stat.size or 0,
+    isReadOnly = false,
+    created = stat.updated or 0,
+    modified = stat.updated or 0,
+  }
+end
+function proxy.find(pattern)
+  local target = remote(pattern)
+  if target == nil then return native.find(pattern) end
+  local results = {}
+  local function walk(path)
+    for _, item in ipairs(proxy.list(PREFIX .. (path == "" and "" or "/" .. path))) do
+      local child = path == "" and item or path .. "/" .. item
+      local full = PREFIX .. "/" .. child
+      if full:match(pattern:gsub("%*", ".*")) then results[#results + 1] = full end
+      if proxy.isDir(full) then walk(child) end
+    end
+  end
+  walk(target)
+  return results
+end
+
+return {
+  wrap = function() return proxy end,
+  client = client,
+}
