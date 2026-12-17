@@ -1,9 +1,10 @@
 local Client = dofile("client.lua")
 local cfg = dofile("lib/common.lua").loadConfig()
 local client = Client.new({ master_id = cfg.master_id, timeout = cfg.request_timeout or 30 })
-local native = fs
+local native = {}
+for key, value in pairs(fs) do native[key] = value end
 local PREFIX = (cfg.filesystem and cfg.filesystem.mountpoint) or "/raid"
-PREFIX = PREFIX:gsub("\\\\", "/"):gsub("/+", "/")
+PREFIX = PREFIX:gsub("\\", "/"):gsub("/+", "/")
 if PREFIX:sub(1, 1) ~= "/" then PREFIX = "/" .. PREFIX end
 if #PREFIX > 1 then PREFIX = PREFIX:gsub("/+$", "") end
 local INVALID = {}
