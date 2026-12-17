@@ -38,6 +38,9 @@ local function validate(settings)
   if settings.mountpoint:sub(1, 1) ~= "/" then settings.mountpoint = "/" .. settings.mountpoint end
   if #settings.mountpoint > 1 then settings.mountpoint = settings.mountpoint:gsub("/+$", "") end
   if settings.mountpoint == "/" then error("unfs: root cannot be used as mountpoint", 0) end
+  for segment in settings.mountpoint:gmatch("[^/]+") do
+    if segment == "." or segment == ".." then error("unfs: mountpoint cannot contain dot segments", 0) end
+  end
 end
 
 function M.install(options)
