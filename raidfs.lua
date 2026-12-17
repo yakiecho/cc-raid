@@ -235,6 +235,39 @@ function proxy.find(pattern)
 end
 
 
+function proxy.complete(path, location, options, includeDirs)
+  local includeFiles, includeDirectories, includeHidden = true, true, true
+  if type(options) == "table" then
+    includeFiles = options.include_files ~= false
+    includeDirectories = options.include_dirs ~= false
+    includeHidden = options.include_hidden ~= false
+  else
+    includeFiles = options ~= false
+    includeDirectories = includeDirs ~= false
+  end
+  local absolute = path:sub(1, 1) == "/" and path or native.combine(location or "", path)
+  local target = remote(absolute)
+  if target == nil then return native.complete(path, location, options, includeDirs) end
+  local directory, partial = target:match("^(.*)/([^/]*)$")
+  if directory == nil then directory, partial = "", target end
+  local entries, err = client:list(directory)
+  check(entries, err)
+  local results = {}
+  local showHidden = includeHidden or partial:sub(1, 1) == "."
+  for _, item in ipairs(entries) do
+    if item.name:sub(1, #partial) == partial and (showHidden or item.name:sub(1, 1) ~= ".") then
+      if item.type == "directory" then
+        if includeDirectories then results[#results + 1] = item.name end
+        results[#results + 1] = item.name .. "/"
+      elseif includeFiles then
+        results[#results + 1] = item.name
+      end
+    end
+  end
+  return results
+end
+
+
 return {
   wrap = function() return proxy end,
   client = client,
