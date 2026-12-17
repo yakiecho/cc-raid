@@ -38,17 +38,22 @@ if mode == "allowlist" and role == "master" then
   end
 end
 
-local mountpoint = ask("RAID mountpoint", "/raid")\nif mountpoint == "" or mountpoint:sub(1, 1) ~= "/" then error("Mountpoint must be an absolute path", 0) end\n\nlocal config = {
+local mountpoint = ask("RAID mountpoint", "/raid")
+if mountpoint == "" or mountpoint:sub(1, 1) ~= "/" then error("Mountpoint must be an absolute path", 0) end
+
+local config = {
   role = role,
   protocol = "ccraid-v1",
   chunk_size = chunkSize,
   worker_count = 4,
   lock_timeout = 0,
   request_timeout = 30,
-  filesystem = { enabled = true, mode = "transparent", mountpoint = mountpoint },\n  master_id = masterId,
+  filesystem = { enabled = true, mode = "transparent", mountpoint = mountpoint },
+  master_id = masterId,
   security = { mode = mode, token = token, allowed_ids = allowed, allowed_node_ids = allowedNodes },
 }
 local h = fs.open("config.lua", "w")
-h.write("return " .. textutils.serialize(config) .. "\n")
+h.write("return " .. textutils.serialize(config) .. "
+")
 h.close()
 print("Saved config.lua. Run startup.lua.")
