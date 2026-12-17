@@ -190,11 +190,19 @@ local function handle(sender, packet)
   elseif op == "mkdir" then
     if path == "" then return { ok = true } end
     local parent = path:match("^(.*)/[^/]+$")
-    if parent and parent ~= "" and not isDirectory(parent) then return { ok = false, error = "parent is not a directory" } end
+    if parent and parent ~= "" then
+      local chain = {}
+      while parent and parent ~= "" do table.insert(chain, 1, parent); parent = parent:match("^(.*)/[^/]+$") end
+      for _, dir in ipairs(chain) do
+        if metadata.files[dir] then return { ok = false, error = "parent is a file" } end
+        metadata.dirs[dir] = true
+      end
+    end
     if metadata.files[path] then return { ok = false, error = "path is a file" } end
     metadata.dirs[path] = true; save()
     return { ok = true }
   elseif op == "stat" then
+    if path == "" then return { ok = true, stat = { type = "directory", size = 0 } } end
     local entry = metadata.files[path]
     if entry then return { ok = true, stat = { type = "file", size = entry.size, updated = entry.updated } } end
     if pathExists(path) and isDirectory(path) then return { ok = true, stat = { type = "directory", size = 0 } } end
@@ -236,7 +244,15 @@ local function handle(sender, packet)
     end
     save(); return { ok = true }
   elseif op == "capacity" then
-    return { ok = true, capacity = 0, free = 0 }
+    local capacity, free = 0, 0
+    for _, nodeId in ipairs(activeNodes()) do
+      local response = nodeCall(nodeId, "status", {})
+      if response then
+        capacity = capacity + (response.capacity or 0)
+        free = free + (response.free or 0)
+      end
+    end
+    return { ok = true, capacity = capacity, free = free }
   end
   return { ok = false, error = "unknown operation" }
 end
