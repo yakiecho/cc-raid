@@ -16,22 +16,25 @@ function Locks:acquire(key)
   state.nextTicket = ticket + 1
   local timer = self.timeout > 0 and os.startTimer(self.timeout) or nil
 
+  local function cancelTicket()
+    state.cancelled = state.cancelled or {}
+    state.cancelled[ticket] = true
+    while state.cancelled[state.serving] do
+      state.cancelled[state.serving] = nil
+      state.serving = state.serving + 1
+    end
+    os.queueEvent("ccraid_lock_changed", key)
+  end
+
   while state.owner ~= nil or ticket ~= state.serving do
-    local event, eventId
-    if timer then
-      event, eventId = os.pullEvent()
-      if event == "timer" and eventId == timer then
-        state.cancelled = state.cancelled or {}
-        state.cancelled[ticket] = true
-        while state.cancelled[state.serving] do
-          state.cancelled[state.serving] = nil
-          state.serving = state.serving + 1
-        end
-        os.queueEvent("ccraid_lock_changed", key)
-        return nil, "lock timeout"
-      end
-    else
-      os.pullEvent("ccraid_lock_changed")
+    local event, eventId = os.pullEventRaw()
+    if event == "terminate" then
+      cancelTicket()
+      error("Terminated", 0)
+    end
+    if timer and event == "timer" and eventId == timer then
+      cancelTicket()
+      return nil, "lock timeout"
     end
   end
 
@@ -59,7 +62,10 @@ function Locks:with(key, fn)
   if not ticket then return nil, err end
   local result = table.pack(pcall(fn))
   self:release(key, ticket)
-  if not result[1] then return nil, result[2] end
+  if not result[1] then
+    if result[2] == "Terminated" then error("Terminated", 0) end
+    return nil, result[2]
+  end
   return table.unpack(result, 2, result.n)
 end
 
