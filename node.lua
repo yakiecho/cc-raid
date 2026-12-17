@@ -29,6 +29,15 @@ local function authorized(sender, packet)
   return security.mode == "allowlist" and tonumber(cfg.master_id) == sender
 end
 
+local function diskStats()
+  local capacity, free = 0, 0
+  for _, mount in ipairs(getMounts()) do
+    capacity = capacity + (fs.getCapacity(mount.path) or 0)
+    free = free + (fs.getFreeSpace(mount.path) or 0)
+  end
+  return capacity, free
+end
+
 local function chooseMount()
   local mounts = getMounts()
   if #mounts == 0 then return nil end
@@ -43,7 +52,9 @@ end
 local function handle(packet)
   if type(packet) ~= "table" or type(packet.op) ~= "string" then return { ok = false, error = "bad packet" } end
   if packet.op == "hello" then
-    return { ok = #getMounts() > 0, node_id = nodeId, disks = #getMounts(), computer_id = os.getComputerID() }
+    local mounts = getMounts()
+    local capacity, free = diskStats()
+    return { ok = #mounts > 0, node_id = nodeId, disks = #mounts, capacity = capacity, free = free, computer_id = os.getComputerID() }
   elseif packet.op == "put" then
     if not validKey(packet.key) or type(packet.data) ~= "string" then return { ok = false, error = "invalid chunk" } end
     local mount = chooseMount()
@@ -80,7 +91,8 @@ local function handle(packet)
     end
     return { ok = true }
   elseif packet.op == "status" then
-    return { ok = true, node_id = nodeId, disks = #getMounts() }
+    local capacity, free = diskStats()
+    return { ok = true, node_id = nodeId, disks = #getMounts(), capacity = capacity, free = free }
   end
   return { ok = false, error = "unknown operation" }
 end
