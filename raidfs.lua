@@ -7,6 +7,7 @@ local PREFIX = (cfg.filesystem and cfg.filesystem.mountpoint) or "/raid"
 PREFIX = PREFIX:gsub("\\", "/"):gsub("/+", "/")
 if PREFIX:sub(1, 1) ~= "/" then PREFIX = "/" .. PREFIX end
 if #PREFIX > 1 then PREFIX = PREFIX:gsub("/+$", "") end
+if PREFIX == "/" then error("RAID mountpoint cannot be root", 0) end
 local PREFIX_REL = PREFIX:gsub("^/", "")
 local PREFIX_PARTS = {}
 for part in PREFIX_REL:gmatch("[^/]+") do PREFIX_PARTS[#PREFIX_PARTS + 1] = part end
@@ -26,7 +27,7 @@ local function remote(path)
       if #parts > 0 then parts[#parts] = nil end
     else
       parts[#parts + 1] = part
-      if table.concat(parts, "/", 1, #PREFIX_PARTS) == PREFIX_REL and #parts >= #PREFIX_PARTS then
+      if #parts >= #PREFIX_PARTS and table.concat(parts, "/", 1, #PREFIX_PARTS) == PREFIX_REL then
         enteredMount = true
       end
     end
