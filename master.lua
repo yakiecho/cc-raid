@@ -226,6 +226,7 @@ local function handle(sender, packet)
   elseif op == "copy" then
     local dest = Common.safePath(packet.dest)
     if not dest or dest == "" or path == "" or pathExists(dest) then return { ok = false, error = "invalid or existing destination" } end
+    if not pathExists(path) then return { ok = false, error = "source not found" } end
     if metadata.files[path] then
       local data, readErr = stripeRead(metadata.files[path]); if not data then return { ok=false,error=readErr } end
       local entry, writeErr = stripeWrite(data); if not entry then return { ok=false,error=writeErr } end
