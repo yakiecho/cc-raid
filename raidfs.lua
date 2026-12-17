@@ -195,15 +195,21 @@ function proxy.getSize(path)
   return stat.size or 0
 end
 function proxy.getDrive(path)
-  if remote(path) ~= nil then return "raid" end
+  local target = remote(path)
+  rejectInvalid(target)
+  if target ~= nil then return "raid" end
   return native.getDrive(path)
 end
 function proxy.isReadOnly(path)
-  if remote(path) ~= nil then return false end
+  local target = remote(path)
+  rejectInvalid(target)
+  if target ~= nil then return false end
   return native.isReadOnly(path)
 end
 function proxy.getFreeSpace(path)
-  if remote(path) ~= nil then
+  local target = remote(path)
+  rejectInvalid(target)
+  if target ~= nil then
     local _, free = client:capacity()
     if type(free) ~= "number" then return 0 end
     return free
@@ -211,14 +217,18 @@ function proxy.getFreeSpace(path)
   return native.getFreeSpace(path)
 end
 function proxy.getCapacity(path)
-  if remote(path) ~= nil then
+  local target = remote(path)
+  rejectInvalid(target)
+  if target ~= nil then
     local capacity = client:capacity()
     return capacity or 0
   end
   return native.getCapacity(path)
 end
 function proxy.isDriveRoot(path)
-  if remote(path) ~= nil then return path:gsub("/+$", "") == PREFIX end
+  local target = remote(path)
+  rejectInvalid(target)
+  if target ~= nil then return target == "" end
   return native.isDriveRoot(path)
 end
 function proxy.attributes(path)
