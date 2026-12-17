@@ -18,8 +18,10 @@ local function loadSettings(options)
   local ok, value = pcall(dofile, "config.lua")
   if ok and type(value) == "table" then cfg = value end
   local settings = type(cfg.filesystem) == "table" and cfg.filesystem or {}
+  local enabled = settings.enabled ~= false
+  if options.enabled ~= nil then enabled = options.enabled end
   return {
-    enabled = options.enabled ~= nil and options.enabled or settings.enabled ~= false,
+    enabled = enabled,
     mode = options.mode or settings.mode or "transparent",
     mountpoint = options.mountpoint or settings.mountpoint or "/raid"
   }
