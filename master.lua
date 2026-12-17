@@ -7,6 +7,7 @@ Common.openRednet()
 local META = ".ccraid/metadata.db"
 local metadata = Common.readTable(META, { files = {}, nodes = {} })
 metadata.files, metadata.nodes = metadata.files or {}, metadata.nodes or {}
+metadata.dirs = metadata.dirs or {}
 local locks = Locks.new(cfg.lock_timeout or 0)
 local rpcLock = Locks.new(0)
 local nodeSequence, requestSequence = 0, 0
@@ -86,6 +87,44 @@ local function stripeWrite(data)
   return { id = id, size = #data, chunks = chunks, updated = os.epoch("utc") }
 end
 
+local function pathExists(path)
+  if metadata.files[path] or metadata.dirs[path] then return true end
+  local prefix = path .. "/"
+  for name in pairs(metadata.files) do if name:sub(1, #prefix) == prefix then return true end end
+  for name in pairs(metadata.dirs) do if name:sub(1, #prefix) == prefix then return true end end
+  return false
+end
+
+local function isDirectory(path)
+  if path == "" then return true end
+  if metadata.dirs[path] then return true end
+  local prefix = path .. "/"
+  for name in pairs(metadata.files) do if name:sub(1, #prefix) == prefix then return true end end
+  for name in pairs(metadata.dirs) do if name:sub(1, #prefix) == prefix then return true end end
+  return false
+end
+
+local function listDirectory(path)
+  if path ~= "" and not isDirectory(path) then return nil, "not a directory" end
+  local prefix = path == "" and "" or path .. "/"
+  local found = {}
+  local function add(name, kind)
+    local rest = name:sub(#prefix + 1)
+    local child = rest:match("^[^/]+")
+    if child then
+      local full = prefix .. child
+      if rest:find("/", 1, true) or metadata.dirs[full] or isDirectory(full) then kind = "directory" end
+      found[child] = kind
+    end
+  end
+  for name in pairs(metadata.files) do if name:sub(1, #prefix) == prefix then add(name, "file") end end
+  for name in pairs(metadata.dirs) do if name:sub(1, #prefix) == prefix then add(name, "directory") end end
+  local result = {}
+  for name, kind in pairs(found) do result[#result + 1] = { name = name, type = kind } end
+  table.sort(result, function(a, b) return a.name < b.name end)
+  return result
+end
+
 local function stripeRead(entry)
   local out = {}
   for _, chunk in ipairs(entry.chunks or {}) do
@@ -101,20 +140,20 @@ local function handle(sender, packet)
   if not Common.authorized(cfg, sender, packet) then return { ok = false, error = "access denied" } end
   local op = packet.op
   if op == "hello" then return { ok = true, master_id = os.getComputerID(), raid = "RAID0", nodes = #activeNodes() } end
-  local path = Common.safePath(packet.path)
-  if op ~= "list" and not path then return { ok = false, error = "invalid path" } end
+  local path = packet.path == "" and "" or Common.safePath(packet.path)
+  if op ~= "list" and op ~= "capacity" and not path then return { ok = false, error = "invalid path" } end
 
   if op == "write" then
-    if type(packet.data) ~= "string" then return { ok = false, error = "data must be a string" } end
+    if type(packet.data) ~= "string" or path == "" then return { ok = false, error = "invalid write" } end
     local result, err = locks:with("file:" .. path, function()
       local entry, writeErr = stripeWrite(packet.data)
       if not entry then error(writeErr, 0) end
       local old = metadata.files[path]
       metadata.files[path] = entry
+      local parent = path:match("^(.*)/[^/]+$")
+      while parent and parent ~= "" do metadata.dirs[parent] = true; parent = parent:match("^(.*)/[^/]+$") end
       save()
-      if old then
-        for _, chunk in ipairs(old.chunks or {}) do nodeCall(chunk.node, "delete", { key = chunk.key }) end
-      end
+      if old then for _, chunk in ipairs(old.chunks or {}) do nodeCall(chunk.node, "delete", { key = chunk.key }) end end
       return { ok = true, size = entry.size }
     end)
     if not result then return { ok = false, error = err } end
@@ -130,25 +169,74 @@ local function handle(sender, packet)
     if not result then return { ok = false, error = err } end
     return result
   elseif op == "delete" then
-    local result, err = locks:with("file:" .. path, function()
-      local entry = metadata.files[path]
-      if not entry then error("file not found", 0) end
-      metadata.files[path] = nil
-      save()
-      for _, chunk in ipairs(entry.chunks or {}) do nodeCall(chunk.node, "delete", { key = chunk.key }) end
-      return { ok = true }
-    end)
-    if not result then return { ok = false, error = err } end
-    return result
+    if path == "" then return { ok = false, error = "cannot delete root" } end
+    local prefix, remove = path .. "/", {}
+    for name, entry in pairs(metadata.files) do if name == path or name:sub(1,#prefix)==prefix then remove[#remove+1]={path=name,entry=entry} end end
+    for _, item in ipairs(remove) do
+      metadata.files[item.path] = nil
+      for _, chunk in ipairs(item.entry.chunks or {}) do nodeCall(chunk.node, "delete", { key = chunk.key }) end
+    end
+    for name in pairs(metadata.dirs) do if name == path or name:sub(1,#prefix)==prefix then metadata.dirs[name]=nil end end
+    save()
+    return { ok = true }
+  elseif op == "list" then
+    local entries, err = listDirectory(path)
+    if not entries then return { ok = false, error = err } end
+    return { ok = true, entries = entries }
+  elseif op == "exists" then
+    return { ok = true, exists = pathExists(path) }
+  elseif op == "isDir" then
+    return { ok = true, is_dir = pathExists(path) and isDirectory(path) }
+  elseif op == "mkdir" then
+    if path == "" then return { ok = true } end
+    local parent = path:match("^(.*)/[^/]+$")
+    if parent and parent ~= "" and not isDirectory(parent) then return { ok = false, error = "parent is not a directory" } end
+    if metadata.files[path] then return { ok = false, error = "path is a file" } end
+    metadata.dirs[path] = true; save()
+    return { ok = true }
   elseif op == "stat" then
     local entry = metadata.files[path]
-    if not entry then return { ok = false, error = "file not found" } end
-    return { ok = true, stat = { size = entry.size, chunks = #entry.chunks, updated = entry.updated } }
-  elseif op == "list" then
-    local files = {}
-    for name, entry in pairs(metadata.files) do files[#files + 1] = { path = name, size = entry.size } end
-    table.sort(files, function(a, b) return a.path < b.path end)
-    return { ok = true, files = files }
+    if entry then return { ok = true, stat = { type = "file", size = entry.size, updated = entry.updated } } end
+    if pathExists(path) and isDirectory(path) then return { ok = true, stat = { type = "directory", size = 0 } } end
+    return { ok = false, error = "file not found" }
+  elseif op == "move" then
+    local dest = Common.safePath(packet.dest)
+    if not dest or dest == "" or path == "" or path == dest or pathExists(dest) then return { ok = false, error = "invalid or existing destination" } end
+    if dest:sub(1,#path+1)==path.."/" then return { ok = false, error = "cannot move directory into itself" } end
+    if not pathExists(path) then return { ok = false, error = "source not found" } end
+    if metadata.files[path] then metadata.files[dest]=metadata.files[path]; metadata.files[path]=nil
+    else
+      local prefix, destPrefix = path.."/", dest.."/"
+      local movedFiles, movedDirs = {}, {}
+      for name,entry in pairs(metadata.files) do if name:sub(1,#prefix)==prefix then movedFiles[#movedFiles+1]={name=name,entry=entry} end end
+      for name in pairs(metadata.dirs) do if name==path or name:sub(1,#prefix)==prefix then movedDirs[#movedDirs+1]=name end end
+      metadata.dirs[dest]=true
+      for _,v in ipairs(movedFiles) do metadata.files[destPrefix..v.name:sub(#prefix+1)]=v.entry; metadata.files[v.name]=nil end
+      for _,v in ipairs(movedDirs) do metadata.dirs[destPrefix..v:sub(#prefix+1)]=true; metadata.dirs[v]=nil end
+    end
+    save(); return { ok = true }
+  elseif op == "copy" then
+    local dest = Common.safePath(packet.dest)
+    if not dest or dest == "" or path == "" or pathExists(dest) then return { ok = false, error = "invalid or existing destination" } end
+    if metadata.files[path] then
+      local data, readErr = stripeRead(metadata.files[path]); if not data then return { ok=false,error=readErr } end
+      local entry, writeErr = stripeWrite(data); if not entry then return { ok=false,error=writeErr } end
+      metadata.files[dest]=entry
+    else
+      local prefix,destPrefix=path.."/",dest.."/"; metadata.dirs[dest]=true
+      local dirs,copies={},{}
+      for name in pairs(metadata.dirs) do if name:sub(1,#prefix)==prefix then dirs[#dirs+1]=name end end
+      for name,entry in pairs(metadata.files) do if name:sub(1,#prefix)==prefix then copies[#copies+1]={name=name,entry=entry} end end
+      for _,name in ipairs(dirs) do metadata.dirs[destPrefix..name:sub(#prefix+1)]=true end
+      for _,item in ipairs(copies) do
+        local data,readErr=stripeRead(item.entry); if not data then return {ok=false,error=readErr} end
+        local entry,writeErr=stripeWrite(data); if not entry then return {ok=false,error=writeErr} end
+        metadata.files[destPrefix..item.name:sub(#prefix+1)]=entry
+      end
+    end
+    save(); return { ok = true }
+  elseif op == "capacity" then
+    return { ok = true, capacity = 0, free = 0 }
   end
   return { ok = false, error = "unknown operation" }
 end
