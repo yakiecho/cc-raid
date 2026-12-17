@@ -25,9 +25,12 @@ end
 function M.safePath(path)
   if type(path) ~= "string" or path == "" then return nil end
   path = path:gsub("\\", "/")
-  if path:find("%z") or path:find("%.%.", 1, true) then return nil end
+  if path:find("%z") then return nil end
   path = path:gsub("^/+", ""):gsub("/+", "/")
   if path == "" then return nil end
+  for segment in path:gmatch("[^/]+") do
+    if segment == ".." or segment == "." then return nil end
+  end
   return path
 end
 
