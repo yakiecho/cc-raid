@@ -40,7 +40,7 @@ Security is selected per installation in `config.lua`:
 
 - `off`: no application authentication. Use only on a trusted network.
 - `token`: require a shared access token.
-- `allowlist`: require both a shared token and an allowed client computer ID.
+- `allowlist`: require a shared token, an allowed client ID, and explicitly allowed storage node IDs on the master. On each node, set `master_id` to the master's computer ID.
 
 Rednet does not encrypt traffic. A token is an access check, not transport encryption. Do not treat this as protection against an attacker who can monitor or inject network traffic.
 
