@@ -8,7 +8,7 @@ if config.role == "master" then
 elseif config.role == "node" then
   shell.run("node.lua")
 elseif config.role == "client" then
-  print("CC-RAID client library: dofile('client.lua')")
+  shell.run("raid-shell.lua")
 else
   error("Unknown role in config.lua: " .. tostring(config.role), 0)
 end
