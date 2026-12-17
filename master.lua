@@ -185,4 +185,8 @@ end
 
 print("CC-RAID Master " .. os.getComputerID() .. " | RAID-0")
 print("Waiting for storage nodes and clients...")
-parallel.waitForAll(receiver, worker, worker, worker, worker)
+local tasks = { receiver }
+for _ = 1, math.max(1, tonumber(cfg.worker_count) or 4) do
+  tasks[#tasks + 1] = worker
+end
+parallel.waitForAll(table.unpack(tasks))
