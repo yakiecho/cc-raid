@@ -34,13 +34,13 @@ local function openRemote(path, mode)
       local result, err = client:read(path)
       if not result then return nil, err end
       data = result
-    elseif not writing then
+    elseif mode:find("r", 1, true) then
       return nil
     end
   end
   if mode:find("w", 1, true) then data = "" end
   local position = mode:find("a", 1, true) and (#data + 1) or 1
-  local dirty, closed = writing, false
+  local dirty, closed = (mode:find("w", 1, true) ~= nil or mode:find("a", 1, true) ~= nil), false
 
   local handle = {}
   function handle.read(count)
