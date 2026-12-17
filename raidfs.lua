@@ -2,19 +2,32 @@ local Client = dofile("client.lua")
 local cfg = dofile("lib/common.lua").loadConfig()
 local client = Client.new({ master_id = cfg.master_id, timeout = cfg.request_timeout or 30 })
 local native = fs
-local PREFIX = "/raid"
+local PREFIX = (cfg.filesystem and cfg.filesystem.mountpoint) or "/raid"
+PREFIX = PREFIX:gsub("\\\\", "/"):gsub("/+", "/")
+if PREFIX:sub(1, 1) ~= "/" then PREFIX = "/" .. PREFIX end
+if #PREFIX > 1 then PREFIX = PREFIX:gsub("/+$", "") end
+local INVALID = {}
 
 local function remote(path)
   if type(path) ~= "string" then return nil end
-  path = path:gsub("\\", "/")
-  path = path:gsub("/+$", "")
-  if path == PREFIX then return "" end
-  if path:sub(1, #PREFIX + 1) == PREFIX .. "/" then
-    local value = path:sub(#PREFIX + 2)
-    if value:find("/../", 1, true) or value == ".." or value:sub(1,3) == "../" then return nil end
-    return value
+  path = path:gsub("\\\\", "/")
+  if path ~= PREFIX and path:sub(1, #PREFIX + 1) ~= PREFIX .. "/" then return nil end
+  local tail = path == PREFIX and "" or path:sub(#PREFIX + 2)
+  local parts = {}
+  for part in tail:gmatch("[^/]+") do
+    if part == "." then
+    elseif part == ".." then
+      if #parts == 0 then return INVALID end
+      parts[#parts] = nil
+    else
+      parts[#parts + 1] = part
+    end
   end
-  return nil
+  return table.concat(parts, "/")
+end
+
+local function rejectInvalid(target)
+  if target == INVALID then error("path escapes RAID mount", 3) end
 end
 
 local function check(ok, err)
@@ -111,12 +124,14 @@ setmetatable(proxy, { __index = native })
 
 function proxy.open(path, mode)
   local target = remote(path)
+  rejectInvalid(target)
   if target == nil then return native.open(path, mode) end
   if target == "" then return nil, "is a directory" end
   return openRemote(target, mode)
 end
 function proxy.exists(path)
   local target = remote(path)
+  rejectInvalid(target)
   if target == nil then return native.exists(path) end
   if target == "" then return true end
   local value, err = client:exists(target)
@@ -125,6 +140,7 @@ function proxy.exists(path)
 end
 function proxy.isDir(path)
   local target = remote(path)
+  rejectInvalid(target)
   if target == nil then return native.isDir(path) end
   if target == "" then return true end
   local value, err = client:isDir(target)
@@ -133,6 +149,7 @@ function proxy.isDir(path)
 end
 function proxy.list(path)
   local target = remote(path)
+  rejectInvalid(target)
   if target == nil then return native.list(path) end
   local entries, err = client:list(target)
   check(entries, err)
@@ -142,28 +159,33 @@ function proxy.list(path)
 end
 function proxy.makeDir(path)
   local target = remote(path)
+  rejectInvalid(target)
   if target == nil then return native.makeDir(path) end
   check(client:mkdir(target))
 end
 function proxy.delete(path)
   local target = remote(path)
+  rejectInvalid(target)
   if target == nil then return native.delete(path) end
   check(client:delete(target))
 end
 function proxy.move(path, dest)
   local source, target = remote(path), remote(dest)
+  rejectInvalid(source); rejectInvalid(target)
   if source == nil and target == nil then return native.move(path, dest) end
   if source == nil or target == nil then error("cannot move files between local and RAID filesystems", 2) end
   check(client:move(source, target))
 end
 function proxy.copy(path, dest)
   local source, target = remote(path), remote(dest)
+  rejectInvalid(source); rejectInvalid(target)
   if source == nil and target == nil then return native.copy(path, dest) end
   if source == nil or target == nil then error("cannot copy files between local and RAID filesystems", 2) end
   check(client:copy(source, target))
 end
 function proxy.getSize(path)
   local target = remote(path)
+  rejectInvalid(target)
   if target == nil then return native.getSize(path) end
   local stat, err = client:stat(target)
   check(stat, err)
@@ -198,6 +220,7 @@ function proxy.isDriveRoot(path)
 end
 function proxy.attributes(path)
   local target = remote(path)
+  rejectInvalid(target)
   if target == nil then return native.attributes(path) end
   local stat, err = client:stat(target)
   check(stat, err)
@@ -211,6 +234,7 @@ function proxy.attributes(path)
 end
 function proxy.find(pattern)
   local target = remote(pattern)
+  rejectInvalid(target)
   if target == nil then return native.find(pattern) end
   local directory, mask = target:match("^(.*)/([^/]*)$")
   if directory == nil then directory, mask = "", target end
@@ -248,6 +272,7 @@ function proxy.complete(path, location, options, includeDirs)
   end
   local absolute = path:sub(1, 1) == "/" and path or native.combine(location or "", path)
   local target = remote(absolute)
+  rejectInvalid(target)
   if target == nil then return native.complete(path, location, options, includeDirs) end
   local directory, partial = target:match("^(.*)/([^/]*)$")
   if directory == nil then directory, partial = "", target end
