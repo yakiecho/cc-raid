@@ -170,11 +170,17 @@ function proxy.isReadOnly(path)
   return native.isReadOnly(path)
 end
 function proxy.getFreeSpace(path)
-  if remote(path) ~= nil then return math.huge end
+  if remote(path) ~= nil then
+    local _, free = client:capacity()
+    return free or 0
+  end
   return native.getFreeSpace(path)
 end
 function proxy.getCapacity(path)
-  if remote(path) ~= nil then return math.huge end
+  if remote(path) ~= nil then
+    local capacity = client:capacity()
+    return capacity or 0
+  end
   return native.getCapacity(path)
 end
 function proxy.isDriveRoot(path)
