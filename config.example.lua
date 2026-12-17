@@ -4,6 +4,7 @@ return {
   chunk_size = 16384,
   worker_count = 4,
   lock_timeout = 0,
+  request_timeout = 30,
   security = {
     mode = "token", -- off | token | allowlist
     token = "CHANGE-THIS-TO-A-LONG-RANDOM-SECRET",
