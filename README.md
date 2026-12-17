@@ -6,7 +6,9 @@ A networked RAID-0 file store for CC:Tweaked.
 
 - `master.lua`: central metadata, client API, striping and lock manager.
 - `node.lua`: storage agent. Run one agent on each computer which owns one or more disk drives.
-- `client.lua`: client library for other CC:Tweaked computers.
+- `client.lua`: direct Rednet client API for other CC:Tweaked programs.
+- `raidfs.lua`: fs-compatible remote filesystem adapter.
+- `raid-shell.lua`: client shell which routes `/raid` filesystem paths to the master.
 - `setup.lua`: interactive configuration generator.
 
 The master stores file metadata and distributes fixed-size chunks across registered storage nodes. Each node writes chunks to its locally mounted disk-drive media. This is intentional: a disk drive's mounted filesystem belongs to the computer hosting that drive, so a remote peripheral call alone does not give the master access to the remote mount path.
@@ -34,6 +36,30 @@ print(contents)
 
 Replace `10` with the actual master computer ID. The API accepts string data and returns string data.
 
+### Transparent filesystem access
+
+Configure a CC:Tweaked computer as role `client`, set its master computer ID and the same security settings as the master, then reboot it. `startup.lua` starts a shell with the RAID filesystem adapter enabled.
+
+Programs launched from this shell can use ordinary filesystem calls on `/raid`:
+
+```lua
+local h = fs.open("/raid/notes/hello.txt", "w")
+h.write("Hello from a normal CC:Tweaked program")
+h.close()
+
+local h = fs.open("/raid/notes/hello.txt", "r")
+print(h.readAll())
+h.close()
+
+for _, name in ipairs(fs.list("/raid/notes")) do print(name) end
+```
+
+The adapter routes paths under `/raid` over Rednet. All other paths use the computer's normal filesystem. Programs do not need to import `client.lua` or know about RAID operations. The client shell is a user-space compatibility layer, not a native CC:Tweaked mount: applications started outside this shell, background services launched with a separate environment, or programs which replace the global `fs` API will not automatically see `/raid`.
+
+### Network API
+
+Other CC:Tweaked computers can also call `client.lua` directly. The protocol is Rednet-based and supports read, write, delete, list, stat, exists, isDir, mkdir, move, copy and capacity operations.
+
 ## Security
 
 Security is selected per installation in `config.lua`:
@@ -56,4 +82,4 @@ The master uses FIFO, cooperative exclusive locks per file. Conflicting operatio
 
 ## Limitations
 
-This is a CC:Tweaked application-level file store, not a block device and not a native Windows/Linux mount. Clients access it through the Lua API in `client.lua`. The first version uses RAID-0 only.
+This is a CC:Tweaked application-level file store, not a block device and not a native Windows/Linux mount. `/raid` compatibility is provided by the client shell environment, while direct Rednet access uses `client.lua`. The first version uses RAID-0 only.
