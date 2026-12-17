@@ -47,7 +47,9 @@ local function allowedNode(sender)
 end
 
 local function discoverNode(sender, packet)
-  if packet.op ~= "hello" or not Common.authorized(cfg, sender, packet) or not allowedNode(sender) then return end
+  local security = cfg.security or { mode = "off" }
+  if packet.op ~= "hello" or not allowedNode(sender) then return end
+  if security.mode ~= "off" and packet.token ~= security.token then return end
   local response = nodeCall(sender, "hello", {})
   if response and response.disks > 0 then
     metadata.nodes[tostring(sender)] = { id = sender, disks = response.disks, last_seen = os.epoch("utc") }
