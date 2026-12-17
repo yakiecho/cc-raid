@@ -46,10 +46,34 @@ function Client:delete(path)
   return self:request("delete", { path = path })
 end
 
-function Client:list()
-  local response, err = self:request("list", {})
+function Client:list(path)
+  local response, err = self:request("list", { path = path or "" })
   if not response then return nil, err end
-  return response.files
+  return response.entries
+end
+
+function Client:exists(path)
+  local response, err = self:request("exists", { path = path })
+  if not response then return false, err end
+  return response.exists
+end
+
+function Client:isDir(path)
+  local response, err = self:request("isDir", { path = path })
+  if not response then return false, err end
+  return response.is_dir
+end
+
+function Client:mkdir(path)
+  return self:request("mkdir", { path = path })
+end
+
+function Client:move(path, dest)
+  return self:request("move", { path = path, dest = dest })
+end
+
+function Client:copy(path, dest)
+  return self:request("copy", { path = path, dest = dest })
 end
 
 function Client:stat(path)
