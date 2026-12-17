@@ -82,4 +82,10 @@ function Client:stat(path)
   return response.stat
 end
 
+function Client:capacity()
+  local response, err = self:request("capacity", {})
+  if not response then return nil, err end
+  return response.capacity, response.free
+end
+
 return Client
