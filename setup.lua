@@ -44,6 +44,7 @@ local config = {
   chunk_size = chunkSize,
   worker_count = 4,
   lock_timeout = 0,
+  request_timeout = 30,
   master_id = masterId,
   security = { mode = mode, token = token, allowed_ids = allowed, allowed_node_ids = allowedNodes },
 }
