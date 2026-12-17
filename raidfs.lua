@@ -11,7 +11,7 @@ local INVALID = {}
 
 local function remote(path)
   if type(path) ~= "string" then return nil end
-  path = path:gsub("\\\\", "/")
+  path = path:gsub("\\", "/")
   if path ~= PREFIX and path:sub(1, #PREFIX + 1) ~= PREFIX .. "/" then return nil end
   local tail = path == PREFIX and "" or path:sub(#PREFIX + 2)
   local parts = {}
