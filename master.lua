@@ -6,13 +6,11 @@ Common.openRednet()
 
 local META = ".ccraid/metadata.db"
 local metadata = Common.readTable(META, { files = {}, nodes = {} })
-metadata.files = metadata.files or {}
-metadata.nodes = metadata.nodes or {}
+metadata.files, metadata.nodes = metadata.files or {}, metadata.nodes or {}
 local locks = Locks.new(cfg.lock_timeout or 0)
 local rpcLock = Locks.new(0)
-local nodeSequence = 0
+local nodeSequence, requestSequence = 0, 0
 local queue = {}
-local requestSequence = 0
 local chunkSize = cfg.chunk_size or 16384
 
 local function save()
@@ -39,11 +37,20 @@ local function nodeCall(nodeId, op, fields)
   end)
 end
 
+local function allowedNode(sender)
+  local security = cfg.security or { mode = "off" }
+  if security.mode == "off" or security.mode == "token" then return true end
+  for _, id in ipairs(security.allowed_node_ids or {}) do
+    if id == sender then return true end
+  end
+  return false
+end
+
 local function discoverNode(sender, packet)
-  if packet.op ~= "hello" then return end
-  local response, err = nodeCall(sender, "hello", {})
+  if packet.op ~= "hello" or not Common.authorized(cfg, sender, packet) or not allowedNode(sender) then return end
+  local response = nodeCall(sender, "hello", {})
   if response and response.disks > 0 then
-    metadata.nodes[tostring(sender)] = { id = sender, disks = response.disks, last_seen = os.clock() }
+    metadata.nodes[tostring(sender)] = { id = sender, disks = response.disks, last_seen = os.epoch("utc") }
     save()
     print("Storage node online: " .. sender .. " (" .. response.disks .. " disks)")
   end
@@ -56,10 +63,11 @@ local function activeNodes()
   return result
 end
 
-local function stripeWrite(path, data)
+local function stripeWrite(data)
   local nodes = activeNodes()
   if #nodes == 0 then return nil, "no storage nodes registered" end
-  local id = tostring(os.getComputerID()) .. "-" .. tostring(os.clock()):gsub("%.", "") .. "-" .. tostring(math.random(100000, 999999))
+  nodeSequence = nodeSequence + 1
+  local id = tostring(os.getComputerID()) .. "-" .. tostring(os.epoch("utc")) .. "-" .. tostring(nodeSequence)
   local chunks, offset, index = {}, 1, 1
   repeat
     local piece = data:sub(offset, offset + chunkSize - 1)
@@ -71,8 +79,7 @@ local function stripeWrite(path, data)
       return nil, err
     end
     chunks[#chunks + 1] = { node = nodeId, key = key, size = #piece }
-    offset = offset + #piece
-    index = index + 1
+    offset, index = offset + #piece, index + 1
   until offset > #data or #data == 0
   return { id = id, size = #data, chunks = chunks, updated = os.epoch("utc") }
 end
@@ -91,16 +98,14 @@ local function handle(sender, packet)
   if type(packet) ~= "table" or type(packet.op) ~= "string" then return { ok = false, error = "invalid request" } end
   if not Common.authorized(cfg, sender, packet) then return { ok = false, error = "access denied" } end
   local op = packet.op
-  if op == "hello" then
-    return { ok = true, master_id = os.getComputerID(), raid = "RAID0", nodes = #activeNodes() }
-  end
+  if op == "hello" then return { ok = true, master_id = os.getComputerID(), raid = "RAID0", nodes = #activeNodes() } end
   local path = Common.safePath(packet.path)
   if op ~= "list" and not path then return { ok = false, error = "invalid path" } end
 
   if op == "write" then
     if type(packet.data) ~= "string" then return { ok = false, error = "data must be a string" } end
     local result, err = locks:with("file:" .. path, function()
-      local entry, writeErr = stripeWrite(path, packet.data)
+      local entry, writeErr = stripeWrite(packet.data)
       if not entry then error(writeErr, 0) end
       local old = metadata.files[path]
       metadata.files[path] = entry
