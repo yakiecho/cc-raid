@@ -203,18 +203,29 @@ end
 function proxy.find(pattern)
   local target = remote(pattern)
   if target == nil then return native.find(pattern) end
+  local directory, mask = target:match("^(.*)/([^/]*)$")
+  if directory == nil then directory, mask = "", target end
+  local function toLuaPattern(value)
+    local escaped = value:gsub("([%^%$%(%)%%%.%[%]%+%-])", "%%%1")
+    return "^" .. escaped:gsub("%*", ".*"):gsub("%?", ".") .. "$"
+  end
+  local matcher = toLuaPattern(mask)
   local results = {}
-  local function walk(path)
-    for _, item in ipairs(proxy.list(PREFIX .. (path == "" and "" or "/" .. path))) do
-      local child = path == "" and item or path .. "/" .. item
-      local full = PREFIX .. "/" .. child
-      if full:match(pattern:gsub("%*", ".*")) then results[#results + 1] = full end
-      if proxy.isDir(full) then walk(child) end
+  local function walk(dir)
+    local entries, err = client:list(dir)
+    check(entries, err)
+    for _, item in ipairs(entries) do
+      if item.name:match(matcher) then
+        local child = dir == "" and item.name or dir .. "/" .. item.name
+        results[#results + 1] = PREFIX .. "/" .. child
+        if item.type == "directory" then walk(child) end
+      end
     end
   end
-  walk(target)
+  walk(directory)
   return results
 end
+
 
 return {
   wrap = function() return proxy end,
