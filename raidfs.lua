@@ -7,27 +7,36 @@ local PREFIX = (cfg.filesystem and cfg.filesystem.mountpoint) or "/raid"
 PREFIX = PREFIX:gsub("\\", "/"):gsub("/+", "/")
 if PREFIX:sub(1, 1) ~= "/" then PREFIX = "/" .. PREFIX end
 if #PREFIX > 1 then PREFIX = PREFIX:gsub("/+$", "") end
+local PREFIX_REL = PREFIX:gsub("^/", "")
+local PREFIX_PARTS = {}
+for part in PREFIX_REL:gmatch("[^/]+") do PREFIX_PARTS[#PREFIX_PARTS + 1] = part end
 local INVALID = {}
 local STRICT = cfg.filesystem and cfg.filesystem.mode == "strict"
 
 local function remote(path)
   if type(path) ~= "string" then return nil end
   path = path:gsub("\\", "/")
-  if path ~= PREFIX and path:sub(1, #PREFIX + 1) ~= PREFIX .. "/" then return nil end
-  local tail = path == PREFIX and "" or path:sub(#PREFIX + 2)
-  local parts = {}
-  for part in tail:gmatch("[^/]+") do
+  local parts, enteredMount, hadDot = {}, false, false
+  for part in path:gmatch("[^/]+") do
     if part == "." then
-      if STRICT then return INVALID end
+      hadDot = true
     elseif part == ".." then
-      if STRICT then return INVALID end
-      if #parts == 0 then return INVALID end
-      parts[#parts] = nil
+      hadDot = true
+      if enteredMount and #parts == #PREFIX_PARTS then return INVALID end
+      if #parts > 0 then parts[#parts] = nil end
     else
       parts[#parts + 1] = part
+      if table.concat(parts, "/", 1, #PREFIX_PARTS) == PREFIX_REL and #parts >= #PREFIX_PARTS then
+        enteredMount = true
+      end
     end
   end
-  return table.concat(parts, "/")
+  local normalized = "/" .. table.concat(parts, "/")
+  local isRemote = normalized == PREFIX or normalized:sub(1, #PREFIX + 1) == PREFIX .. "/"
+  if STRICT and isRemote and hadDot then return INVALID end
+  if not isRemote then return nil end
+  if normalized == PREFIX then return "" end
+  return normalized:sub(#PREFIX + 2)
 end
 
 local function rejectInvalid(target)
