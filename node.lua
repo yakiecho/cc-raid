@@ -38,10 +38,12 @@ local function diskStats()
   return capacity, free
 end
 
+local mountSequence = 0
 local function chooseMount()
   local mounts = getMounts()
   if #mounts == 0 then return nil end
-  local index = (math.floor(os.clock() * 1000) % #mounts) + 1
+  mountSequence = mountSequence + 1
+  local index = ((mountSequence - 1) % #mounts) + 1
   return mounts[index]
 end
 
