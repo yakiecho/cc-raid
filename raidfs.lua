@@ -24,8 +24,9 @@ end
 
 local function openRemote(path, mode)
   mode = mode or "r"
-  local writing = mode:find("w", 1, true) or mode:find("a", 1, true)
-  local reading = mode:find("r", 1, true) or not writing
+  local writing = mode:find("w", 1, true) or mode:find("a", 1, true) or mode:find("+", 1, true)
+  local reading = mode:find("r", 1, true) or mode:find("+", 1, true) or not writing
+  local binary = mode:sub(-1) == "b"
   local data = ""
   if mode:find("a", 1, true) or mode:find("r", 1, true) then
     local exists = client:exists(path)
@@ -48,7 +49,8 @@ local function openRemote(path, mode)
       if position > #data then return nil end
       local byte = data:byte(position)
       position = position + 1
-      return byte
+      if binary then return byte end
+      return string.char(byte)
     end
     if count < 0 then error("count must be non-negative", 2) end
     if position > #data then return nil end
@@ -62,14 +64,20 @@ local function openRemote(path, mode)
     position = #data + 1
     return value
   end
-  function handle.readLine()
+  function handle.readLine(withTrailing)
     if closed then error("attempt to use a closed file", 2) end
     if position > #data then return nil end
     local ending = data:find("\n", position, true)
     local value
-    if ending then value = data:sub(position, ending - 1); position = ending + 1
-    else value = data:sub(position); position = #data + 1 end
-    if value:sub(-1) == "\r" then value = value:sub(1, -2) end
+    if ending then
+      local last = withTrailing and ending or ending - 1
+      value = data:sub(position, last)
+      position = ending + 1
+    else
+      value = data:sub(position)
+      position = #data + 1
+    end
+    if not withTrailing and value:sub(-1) == "\r" then value = value:sub(1, -2) end
     return value
   end
   local function append(value)
