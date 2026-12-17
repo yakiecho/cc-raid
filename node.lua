@@ -4,8 +4,6 @@ if cfg.role ~= "node" then error("config role must be node", 0) end
 Common.openRednet()
 
 local nodeId = cfg.node_id or os.getComputerID()
-local root = ".ccraid"
-if not fs.exists(root) then fs.makeDir(root) end
 
 local function getMounts()
   local mounts = {}
@@ -23,22 +21,31 @@ local function getMounts()
   return mounts
 end
 
+local function authorized(sender, packet)
+  local security = cfg.security or { mode = "off" }
+  if security.mode == "off" then return true end
+  if type(packet) ~= "table" or packet.token ~= security.token then return false end
+  if security.mode == "token" then return true end
+  return security.mode == "allowlist" and tonumber(cfg.master_id) == sender
+end
+
 local function chooseMount()
   local mounts = getMounts()
   if #mounts == 0 then return nil end
-  local idx = (os.clock() * 1000 % #mounts) + 1
-  return mounts[math.floor(idx)]
+  local index = (math.floor(os.clock() * 1000) % #mounts) + 1
+  return mounts[index]
+end
+
+local function validKey(key)
+  return type(key) == "string" and key:match("^[%w_%-]+$") ~= nil
 end
 
 local function handle(packet)
   if type(packet) ~= "table" or type(packet.op) ~= "string" then return { ok = false, error = "bad packet" } end
   if packet.op == "hello" then
-    local mounts = getMounts()
-    return { ok = #mounts > 0, node_id = nodeId, disks = #mounts, computer_id = os.getComputerID() }
-  end
-
-  if packet.op == "put" then
-    if type(packet.key) ~= "string" or type(packet.data) ~= "string" then return { ok = false, error = "invalid chunk" } end
+    return { ok = #getMounts() > 0, node_id = nodeId, disks = #getMounts(), computer_id = os.getComputerID() }
+  elseif packet.op == "put" then
+    if not validKey(packet.key) or type(packet.data) ~= "string" then return { ok = false, error = "invalid chunk" } end
     local mount = chooseMount()
     if not mount then return { ok = false, error = "no mounted data disk" } end
     local dir = fs.combine(mount.path, ".ccraid")
@@ -53,7 +60,7 @@ local function handle(packet)
     fs.move(temp, target)
     return { ok = true, disk = mount.id, node_id = nodeId }
   elseif packet.op == "get" then
-    if type(packet.key) ~= "string" then return { ok = false, error = "invalid key" } end
+    if not validKey(packet.key) then return { ok = false, error = "invalid key" } end
     for _, mount in ipairs(getMounts()) do
       local path = fs.combine(fs.combine(mount.path, ".ccraid"), packet.key .. ".bin")
       if fs.exists(path) and not fs.isDir(path) then
@@ -66,8 +73,9 @@ local function handle(packet)
     end
     return { ok = false, error = "chunk not found" }
   elseif packet.op == "delete" then
+    if not validKey(packet.key) then return { ok = false, error = "invalid key" } end
     for _, mount in ipairs(getMounts()) do
-      local path = fs.combine(fs.combine(mount.path, ".ccraid"), tostring(packet.key) .. ".bin")
+      local path = fs.combine(fs.combine(mount.path, ".ccraid"), packet.key .. ".bin")
       if fs.exists(path) then fs.delete(path) end
     end
     return { ok = true }
@@ -77,12 +85,28 @@ local function handle(packet)
   return { ok = false, error = "unknown operation" }
 end
 
-print("CC-RAID storage node " .. tostring(nodeId))
-while true do
-  local sender, packet = rednet.receive(Common.NODE_PROTOCOL)
-  if type(packet) == "table" and packet.node_id == nodeId and Common.authorized(cfg, sender, packet) then
-    local response = handle(packet)
-    response.request_id = packet.request_id
-    rednet.send(sender, response, Common.NODE_PROTOCOL .. "-reply")
+local function announce()
+  while true do
+    rednet.broadcast({
+      op = "hello",
+      node_id = nodeId,
+      token = cfg.security and cfg.security.token
+    }, Common.NODE_PROTOCOL)
+    sleep(5)
   end
 end
+
+local function listen()
+  while true do
+    local sender, packet = rednet.receive(Common.NODE_PROTOCOL)
+    if type(packet) == "table" and packet.node_id == nodeId and authorized(sender, packet) then
+      local response = handle(packet)
+      response.request_id = packet.request_id
+      rednet.send(sender, response, Common.NODE_PROTOCOL .. "-reply")
+    end
+  end
+end
+
+print("CC-RAID storage node " .. tostring(nodeId))
+print("Mounted data disks: " .. tostring(#getMounts()))
+parallel.waitForAll(announce, listen)
