@@ -14,23 +14,28 @@ function Locks:acquire(key)
 
   local ticket = state.nextTicket
   state.nextTicket = ticket + 1
-  local started = os.clock()
+  local timer = self.timeout > 0 and os.startTimer(self.timeout) or nil
 
   while state.owner ~= nil or ticket ~= state.serving do
-    if self.timeout > 0 and os.clock() - started >= self.timeout then
-      -- A timed-out ticket must be marked as cancelled so the queue can advance.
-      state.cancelled = state.cancelled or {}
-      state.cancelled[ticket] = true
-      while state.cancelled[state.serving] do
-        state.cancelled[state.serving] = nil
-        state.serving = state.serving + 1
+    local event, eventId
+    if timer then
+      event, eventId = os.pullEvent()
+      if event == "timer" and eventId == timer then
+        state.cancelled = state.cancelled or {}
+        state.cancelled[ticket] = true
+        while state.cancelled[state.serving] do
+          state.cancelled[state.serving] = nil
+          state.serving = state.serving + 1
+        end
+        os.queueEvent("ccraid_lock_changed", key)
+        return nil, "lock timeout"
       end
-      os.queueEvent("ccraid_lock_changed", key)
-      return nil, "lock timeout"
+    else
+      os.pullEvent("ccraid_lock_changed")
     end
-    os.pullEvent("ccraid_lock_changed")
   end
 
+  if timer then os.cancelTimer(timer) end
   state.owner = ticket
   return ticket
 end
