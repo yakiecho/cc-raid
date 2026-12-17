@@ -3,7 +3,7 @@ local cfg = Common.loadConfig()
 if cfg.role ~= "node" then error("config role must be node", 0) end
 Common.openRednet()
 
-local nodeId = cfg.node_id or os.getComputerID()
+local nodeId = os.getComputerID()
 
 local function getMounts()
   local mounts = {}
@@ -100,7 +100,8 @@ local function listen()
   while true do
     local sender, packet = rednet.receive(Common.NODE_PROTOCOL)
     if type(packet) == "table" and packet.node_id == nodeId and authorized(sender, packet) then
-      local response = handle(packet)
+      local ok, response = pcall(handle, packet)
+      if not ok then response = { ok = false, error = tostring(response) } end
       response.request_id = packet.request_id
       rednet.send(sender, response, Common.NODE_PROTOCOL .. "-reply")
     end
