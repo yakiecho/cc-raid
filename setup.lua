@@ -38,8 +38,12 @@ if mode == "allowlist" and role == "master" then
   end
 end
 
+print("Filesystem mode: transparent / strict / disabled")
+local fsMode = ask("Filesystem mode", "transparent")
+if fsMode ~= "transparent" and fsMode ~= "strict" and fsMode ~= "disabled" then error("Invalid filesystem mode", 0) end
+
 local mountpoint = ask("RAID mountpoint", "/raid")
-if mountpoint == "" or mountpoint:sub(1, 1) ~= "/" then error("Mountpoint must be an absolute path", 0) end
+if mountpoint == "" or mountpoint:sub(1, 1) ~= "/" or mountpoint == "/" then error("Mountpoint must be an absolute non-root path", 0) end
 
 local config = {
   role = role,
@@ -48,7 +52,7 @@ local config = {
   worker_count = 4,
   lock_timeout = 0,
   request_timeout = 30,
-  filesystem = { enabled = true, mode = "transparent", mountpoint = mountpoint },
+  filesystem = { enabled = fsMode ~= "disabled", mode = fsMode, mountpoint = mountpoint },
   master_id = masterId,
   security = { mode = mode, token = token, allowed_ids = allowed, allowed_node_ids = allowedNodes },
 }
