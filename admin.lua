@@ -43,6 +43,7 @@ local function usage()
   print("  admin.lua status")
   print("  admin.lua nodes")
   print("  admin.lua clients")
+  print("  admin.lua access                   Show configured access lists")
   print("  admin.lua node <computer-id>       Refresh and verify a storage node")
   print("  admin.lua allow-client <id>        Add client to allowlist")
   print("  admin.lua deny-client <id>         Remove client access")
@@ -139,6 +140,18 @@ local ok, err = pcall(function()
         math.floor((client.age_ms or 0) / 1000)
       ))
     end
+  elseif command == "access" then
+    local result = callAdmin("access")
+    local function showList(label, values)
+      io and io.write or nil
+      print(label .. ":")
+      if #values == 0 then print("  (empty)") return end
+      print("  " .. table.concat(values, ", "))
+    end
+    print("Security: " .. tostring(result.security_mode))
+    showList("Allowed clients", result.allowed_clients or {})
+    showList("Allowed storage nodes", result.allowed_nodes or {})
+    showList("Administrators", result.administrators or {})
   elseif command == "node" or command == "verify-node" then
     local id = computerId(argument)
     if not id then error("usage: admin.lua node <computer-id>", 0) end
