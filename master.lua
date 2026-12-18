@@ -28,6 +28,15 @@ local META = ".ccraid/metadata.db"
 local metadata = Common.readTable(META, { files = {}, nodes = {} })
 metadata.files, metadata.nodes = metadata.files or {}, metadata.nodes or {}
 metadata.dirs = metadata.dirs or {}
+
+-- Storage nodes announce every five seconds. Cached capacity is considered
+-- current for three announcement intervals. Clear persisted timestamps on
+-- master startup: old disk statistics must not be reported as live.
+local NODE_STATS_TTL = 15000
+for _, node in pairs(metadata.nodes) do
+  node.last_seen = 0
+end
+
 local locks = Locks.new(cfg.lock_timeout or 0)
 local rpcLock = Locks.new(0)
 local nodeSequence, requestSequence = 0, 0
@@ -81,10 +90,35 @@ local function discoverNode(sender, packet)
   local authenticated = Common.verifyPacket(cfg, sender, packet, Common.NODE_PROTOCOL)
   if not authenticated then return end
   local response = nodeCall(sender, "hello", {})
-  if response and response.disks > 0 then
-    metadata.nodes[tostring(sender)] = { id = sender, disks = response.disks, last_seen = os.epoch("utc") }
-    save()
-    print("Storage node online: " .. sender .. " (" .. response.disks .. " disks)")
+  if response and (tonumber(response.disks) or 0) > 0 then
+    local key = tostring(sender)
+    local previous = metadata.nodes[key]
+    local now = os.epoch("utc")
+    local wasOffline = not previous
+      or not tonumber(previous.last_seen)
+      or now - previous.last_seen > NODE_STATS_TTL
+
+    local node = {
+      id = sender,
+      disks = tonumber(response.disks) or 0,
+      capacity = tonumber(response.capacity) or 0,
+      free = tonumber(response.free) or 0,
+      stats_complete = response.stats_complete == true,
+      last_seen = now
+    }
+
+    local changed = not previous
+      or previous.disks ~= node.disks
+      or previous.capacity ~= node.capacity
+      or previous.free ~= node.free
+      or previous.stats_complete ~= node.stats_complete
+
+    metadata.nodes[key] = node
+    if changed then save() end
+
+    if wasOffline then
+      print("Storage node online: " .. sender .. " (" .. node.disks .. " disks)")
+    end
   end
 end
 
@@ -355,14 +389,51 @@ local function handle(sender, packet)
     save(); return { ok = true }
   elseif op == "capacity" then
     local capacity, free = 0, 0
-    for _, nodeId in ipairs(activeNodes()) do
-      local response = nodeCall(nodeId, "status", {})
-      if response then
-        capacity = capacity + (response.capacity or 0)
-        free = free + (response.free or 0)
+    local onlineNodes, disks, complete = 0, 0, true
+    local registeredNodes = 0
+    local now = os.epoch("utc")
+
+    for _, node in pairs(metadata.nodes) do
+      registeredNodes = registeredNodes + 1
+      local lastSeen = tonumber(node.last_seen) or 0
+
+      if lastSeen > 0 and now - lastSeen <= NODE_STATS_TTL then
+        onlineNodes = onlineNodes + 1
+        disks = disks + (tonumber(node.disks) or 0)
+
+        if node.stats_complete == true then
+          local nodeCapacity = tonumber(node.capacity) or 0
+          local nodeFree = tonumber(node.free) or 0
+
+          if nodeCapacity >= 0 and nodeFree >= 0
+            and nodeCapacity < math.huge and nodeFree < math.huge then
+            capacity = capacity + nodeCapacity
+            free = free + math.min(nodeFree, nodeCapacity)
+          else
+            complete = false
+          end
+        else
+          complete = false
+        end
       end
     end
-    return { ok = true, capacity = capacity, free = free }
+
+    free = math.min(free, capacity)
+    local used = math.max(0, capacity - free)
+    local usedPercent = capacity > 0 and (used / capacity) * 100 or 0
+
+    return {
+      ok = true,
+      available = onlineNodes > 0 and complete,
+      complete = complete and onlineNodes > 0,
+      capacity = capacity,
+      free = free,
+      used = used,
+      used_percent = usedPercent,
+      online_nodes = onlineNodes,
+      registered_nodes = registeredNodes,
+      disks = disks
+    }
   end
   return { ok = false, error = "unknown operation" }
 end
