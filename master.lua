@@ -34,7 +34,7 @@ metadata.dirs = metadata.dirs or {}
 -- master startup: old disk statistics must not be reported as live.
 local NODE_STATS_TTL = 15000
 for _, node in pairs(metadata.nodes) do
-  node.last_seen = 0
+  if type(node) == "table" then node.last_seen = 0 end
 end
 
 local locks = Locks.new(cfg.lock_timeout or 0)
@@ -394,10 +394,12 @@ local function handle(sender, packet)
     local now = os.epoch("utc")
 
     for _, node in pairs(metadata.nodes) do
-      registeredNodes = registeredNodes + 1
-      local lastSeen = tonumber(node.last_seen) or 0
+      if type(node) == "table" then
+        registeredNodes = registeredNodes + 1
+        local lastSeen = tonumber(node.last_seen) or 0
 
-      if lastSeen > 0 and now - lastSeen <= NODE_STATS_TTL then
+        if lastSeen > 0 and now >= lastSeen
+          and now - lastSeen <= NODE_STATS_TTL then
         onlineNodes = onlineNodes + 1
         disks = disks + (tonumber(node.disks) or 0)
 
@@ -414,6 +416,7 @@ local function handle(sender, packet)
           end
         else
           complete = false
+        end
         end
       end
     end
