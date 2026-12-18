@@ -25,11 +25,43 @@ local function positiveNumber(value, fallback)
   return value
 end
 
+local function nonNegativeNumber(value, fallback)
+  value = tonumber(value)
+  if not value or value < 0 or value ~= value or value == math.huge then
+    return fallback
+  end
+  return value
+end
+
 local function replayEvents(events)
   for i = 1, #events do
     local event = events[i]
     pcall(os.queueEvent, event[1], table.unpack(event, 2, event.n))
   end
+end
+
+-- Wait without consuming events owned by CraftOS, Radiance or other services.
+local function waitPreservingEvents(seconds)
+  if seconds <= 0 then return end
+
+  local timer = os.startTimer(seconds)
+  local deferred = {}
+
+  while true do
+    local event = table.pack((os.pullEventRaw or os.pullEvent)())
+
+    if event[1] == "terminate" then
+      pcall(os.cancelTimer, timer)
+      replayEvents(deferred)
+      error("Terminated", 0)
+    elseif event[1] == "timer" and event[2] == timer then
+      break
+    else
+      deferred[#deferred + 1] = event
+    end
+  end
+
+  replayEvents(deferred)
 end
 
 -- Wait for the shared Rednet receive lock without consuming keyboard,
@@ -92,6 +124,10 @@ function Client.new(options)
     options.connect_timeout or cfg.connect_timeout,
     self.queryTimeout
   )
+  self.startupDelay = nonNegativeNumber(
+    options.startup_delay ~= nil and options.startup_delay or cfg.startup_delay,
+    3
+  )
   self.protocol = cfg.protocol or Common.PROTOCOL
   self.authConfig = cfg
 
@@ -131,6 +167,12 @@ function Client.new(options)
     }
   end
   self._health = healthStates[healthKey]
+
+  -- Delay only before the first check in this Lua runtime. Existing
+  -- client instances reuse the shared health state without another delay.
+  if not self._health.checked then
+    waitPreservingEvents(self.startupDelay)
+  end
 
   local opened, openError = pcall(Common.openRednet)
   self._rednetReady = opened
@@ -232,7 +274,7 @@ function Client:check()
     return self._health.online, self._health.last_error
   end
 
-  return withRequestLock(self._lock, function()
+  local online, err = withRequestLock(self._lock, function()
     if self._health.checked then
       return self._health.online, self._health.last_error
     end
@@ -242,7 +284,7 @@ function Client:check()
       return false, self._health.last_error
     end
 
-    local response, err, reachedMaster, timedOut =
+    local response, requestError, reachedMaster, timedOut =
       self:_exchange("hello", {}, self.connectTimeout)
 
     if response or reachedMaster then
@@ -250,9 +292,17 @@ function Client:check()
       return true
     end
 
-    markOffline(self, err or (timedOut and "master timeout") or "connection failed")
+    markOffline(self, requestError or (timedOut and "master timeout") or "connection failed")
     return false, self._health.last_error
   end)
+
+  -- Unexpected initialization/transport errors also consume the one startup
+  -- check. This prevents a later filesystem call from starting another probe.
+  if not self._health.checked then
+    markOffline(self, err or "connection check failed")
+  end
+
+  return self._health.online, self._health.last_error
 end
 
 function Client:status()
