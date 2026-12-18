@@ -32,11 +32,9 @@ local Paths = bootstrapPaths()
 local UnFS = Paths.load("unfs.lua")
 local status = UnFS.status()
 
-if not status.installed then
-  error("CC-RAID filesystem hook is disabled in config.lua", 0)
-end
-
-print("CC-RAID client filesystem mounted at " .. status.mountpoint)
+-- This entrypoint is a background driver host, not a shell or terminal app.
+-- A disabled or unavailable mount should not emit terminal diagnostics.
+if not status.installed then return end
 
 -- Radiance can launch this as a background service. The fs API table is
 -- patched in place, so other programs in this runtime use the same adapter.
