@@ -89,6 +89,14 @@ An authentication rejection is sent as an explicit `auth_rejected` reply, allowi
 
 If the client cannot initialize the mount, for example because no modem is attached, the reason is printed and CraftOS continues without the RAID mount. Fix the cause and reinstall the hook by running `unfs.lua` or rebooting.
 
+### Offline client behavior
+
+The client preserves unrelated CraftOS events while waiting for a Rednet reply. Keyboard, paste, mouse and terminal events are returned to the event queue after the network request completes, rather than being consumed by the receive loop.
+
+Filesystem metadata queries use `query_timeout` (default 2.5 seconds). After a timeout, the client temporarily marks the Master offline and suppresses repeated probes for `offline_retry_interval` seconds (default 5). After that interval it sends a short `hello` probe. Reconnecting the network restores access automatically. File reads and mutations continue to use `request_timeout`.
+
+Set `connect_timeout` to control the initial and recovery probe timeout.
+
 ### Network API
 
 Other CC:Tweaked computers can also call `client.lua` directly. The protocol is Rednet-based and supports read, write, delete, list, stat, exists, isDir, mkdir, move, copy and capacity operations.
