@@ -33,7 +33,7 @@ local config
 
 local M = {}
 local METHODS = {
-  "open", "list", "exists", "isDir", "getSize", "getFreeSpace",
+  "open", "list", "exists", "isDir", "combine", "getSize", "getFreeSpace",
   "getCapacity", "getDrive", "isReadOnly", "isDriveRoot",
   "attributes", "find", "complete", "makeDir", "delete", "move", "copy"
 }

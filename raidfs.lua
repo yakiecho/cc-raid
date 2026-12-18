@@ -81,6 +81,47 @@ local function rejectInvalid(target)
   if target == INVALID then error("path escapes RAID mount", 3) end
 end
 
+local function aliasRemainder(path)
+  if type(path) ~= "string" then return nil end
+  path = path:gsub("\\", "/"):gsub("/+", "/")
+  while path:sub(1, 2) == "./" do path = path:sub(3) end
+  path = path:gsub("^/+", "")
+  if path == PREFIX_REL then return "" end
+  if path:sub(1, #PREFIX_REL + 1) == PREFIX_REL .. "/" then
+    return path:sub(#PREFIX_REL + 2)
+  end
+  return nil
+end
+
+local function combineMountAlias(args, index, remainder)
+  local parts = {}
+  for _, part in ipairs(PREFIX_PARTS) do parts[#parts + 1] = part end
+
+  local suffix = remainder or ""
+  for i = index + 1, #args do
+    if type(args[i]) ~= "string" then
+      return nil
+    end
+    suffix = suffix .. "/" .. args[i]:gsub("\\", "/")
+  end
+
+  for segment in suffix:gmatch("[^/]+") do
+    if segment == "." then
+      if STRICT then error("dot segments are disabled in strict RAID mode", 3) end
+    elseif segment == ".." then
+      if STRICT then error("dot segments are disabled in strict RAID mode", 3) end
+      if #parts <= #PREFIX_PARTS then
+        error("path escapes RAID mount", 3)
+      end
+      parts[#parts] = nil
+    else
+      parts[#parts + 1] = segment
+    end
+  end
+
+  return native.combine(table.concat(parts, "/"))
+end
+
 local function check(value, err, level)
   if not value then error(err or "RAID filesystem operation failed", level or 3) end
   return value
@@ -309,6 +350,21 @@ end
 
 local proxy = {}
 setmetatable(proxy, { __index = native })
+
+function proxy.combine(path, ...)
+  if type(path) ~= "string" then return native.combine(path, ...) end
+
+  local args = { path, ... }
+  for i, part in ipairs(args) do
+    local remainder = aliasRemainder(part)
+    if remainder ~= nil then
+      local combined = combineMountAlias(args, i, remainder)
+      if combined ~= nil then return combined end
+    end
+  end
+
+  return native.combine(path, ...)
+end
 
 local function makeRemoteParents(path)
   local parent = path:match("^(.*)/[^/]+$")
@@ -566,73 +622,125 @@ function proxy.find(pattern)
   local target = remote(pattern)
   rejectInvalid(target)
   if target == nil then return native.find(pattern) end
-  if target == "" then return { PREFIX } end
 
   local parts = split(target)
   local results = {}
 
   local function walk(directory, index)
-    local entries, err = client:list(directory)
-    check(entries, err)
-    local matcher = luaPattern(parts[index])
+    local part = parts[index]
+    if part == nil then
+      local exists, err = client:exists(directory)
+      if err then error(err, 3) end
+      if exists then
+        local path = PREFIX_REL
+        if directory ~= "" then path = path .. "/" .. directory end
+        results[#results + 1] = path
+      end
+      return
+    end
 
+    local hasWildcard = part:find("[*?]") ~= nil
+    if not hasWildcard then
+      local child = directory == "" and part or directory .. "/" .. part
+      walk(child, index + 1)
+      return
+    end
+
+    local isDirectory, dirErr = client:isDir(directory)
+    if dirErr then error(dirErr, 3) end
+    if not isDirectory then return end
+
+    local entries, err = client:list(directory)
+    if not entries then error(err or "cannot list RAID directory", 3) end
+
+    local matcher = luaPattern(part)
     for _, item in ipairs(entries) do
       if item.name:match(matcher) then
         local child = directory == "" and item.name or directory .. "/" .. item.name
-        if index == #parts then
-          results[#results + 1] = PREFIX .. "/" .. child
-        elseif item.type == "directory" then
-          walk(child, index + 1)
-        end
+        walk(child, index + 1)
       end
     end
   end
 
-  local ok, err = pcall(walk, "", 1)
-  if not ok then error(err, 2) end
+  if #parts == 0 then return { PREFIX_REL } end
+  walk("", 1)
   return results
 end
 
 function proxy.complete(path, location, options, includeDirs)
+  if type(path) ~= "string" then error("bad argument #1 (string expected)", 2) end
+  if type(location) ~= "string" then error("bad argument #2 (string expected)", 2) end
+
   local includeFiles, includeDirectories, includeHidden
   if type(options) == "table" then
     includeFiles = options.include_files ~= false
     includeDirectories = options.include_dirs ~= false
-    includeHidden = options.include_hidden == true
+    includeHidden = options.include_hidden ~= false
   else
+    if options ~= nil and type(options) ~= "boolean" then
+      error("bad argument #3 (boolean or table expected)", 2)
+    end
+    if includeDirs ~= nil and type(includeDirs) ~= "boolean" then
+      error("bad argument #4 (boolean expected)", 2)
+    end
     includeFiles = options ~= false
     includeDirectories = includeDirs ~= false
-    includeHidden = false
+    includeHidden = true
   end
 
-  local absolute = path:sub(1, 1) == "/" and path or native.combine(location or "", path)
-  local target = remote(absolute)
+  local directory = location
+  local start = 1
+  local firstSlash = path:find("[/\\\\]", start)
+  if firstSlash == 1 then
+    directory = ""
+    start = 2
+  end
+
+  local partial
+  while partial == nil do
+    local slash = path:find("[/\\\\]", start)
+    if slash then
+      local segment = path:sub(start, slash - 1)
+      directory = proxy.combine(directory, segment)
+      start = slash + 1
+    else
+      partial = path:sub(start)
+    end
+  end
+
+  local target = remote(directory)
   rejectInvalid(target)
-  if target == nil then
-    return native.complete(path, location, options, includeDirs)
-  end
+  if target == nil then return native.complete(path, location, options, includeDirs) end
 
-  local directory, partial
-  if target == "" then
-    directory, partial = "", ""
-  else
-    directory, partial = target:match("^(.*)/([^/]*)$")
-    if directory == nil then directory, partial = "", target end
-  end
+  local isDirectory, dirErr = client:isDir(target)
+  if dirErr then error(dirErr, 2) end
+  if not isDirectory then return {} end
 
-  local entries, err = client:list(directory)
-  check(entries, err)
+  local entries, err = client:list(target)
+  if not entries then error(err or "cannot list RAID directory", 2) end
 
   local results = {}
+  if path == "" and includeDirectories then
+    results[#results + 1] = "."
+  end
+  if target ~= "" and path == "" then
+    results[#results + 1] = includeDirectories and ".." or "../"
+  elseif path == "." then
+    results[#results + 1] = includeDirectories and "." or "./"
+  end
+
   local showHidden = includeHidden or partial:sub(1, 1) == "."
   for _, item in ipairs(entries) do
     if item.name:sub(1, #partial) == partial
       and (showHidden or item.name:sub(1, 1) ~= ".") then
+      local remainder = item.name:sub(#partial + 1)
       if item.type == "directory" then
-        if includeDirectories then results[#results + 1] = item.name end
-        results[#results + 1] = item.name .. "/"
-      elseif includeFiles then
-        results[#results + 1] = item.name
+        results[#results + 1] = remainder .. "/"
+        if includeDirectories and #remainder > 0 then
+          results[#results + 1] = remainder
+        end
+      elseif includeFiles and #remainder > 0 then
+        results[#results + 1] = remainder
       end
     end
   end

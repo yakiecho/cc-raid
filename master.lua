@@ -137,10 +137,13 @@ local function ensureParents(path)
       return nil, "parent is a file: " .. directory
     end
   end
-  for _, directory in ipairs(chain) do
+  return chain
+end
+
+local function commitParents(chain)
+  for _, directory in ipairs(chain or {}) do
     metadata.dirs[directory] = true
   end
-  return true
 end
 
 local function listDirectory(path)
@@ -186,12 +189,13 @@ local function handle(sender, packet)
     if type(packet.data) ~= "string" or path == "" then return { ok = false, error = "invalid write" } end
     if isDirectory(path) then return { ok = false, error = "path is a directory" } end
     local result, err = locks:with("file:" .. path, function()
-      local parentOk, parentErr = ensureParents(path)
-      if not parentOk then error(parentErr, 0) end
+      local parentDirs, parentErr = ensureParents(path)
+      if not parentDirs then error(parentErr, 0) end
       local entry, writeErr = stripeWrite(packet.data)
       if not entry then error(writeErr, 0) end
       local old = metadata.files[path]
       entry.created = old and (old.created or old.updated) or entry.updated
+      commitParents(parentDirs)
       metadata.files[path] = entry
       save()
       if old then for _, chunk in ipairs(old.chunks or {}) do nodeCall(chunk.node, "delete", { key = chunk.key }) end end
@@ -263,8 +267,8 @@ local function handle(sender, packet)
     if not dest or dest == "" or path == "" or path == dest or pathExists(dest) then return { ok = false, error = "invalid or existing destination" } end
     if dest:sub(1,#path+1)==path.."/" then return { ok = false, error = "cannot move directory into itself" } end
     if not pathExists(path) then return { ok = false, error = "source not found" } end
-    local parentOk, parentErr = ensureParents(dest)
-    if not parentOk then return { ok = false, error = parentErr } end
+    local parentDirs, parentErr = ensureParents(dest)
+    if not parentDirs then return { ok = false, error = parentErr } end
     if metadata.files[path] then metadata.files[dest]=metadata.files[path]; metadata.files[path]=nil
     else
       local prefix, destPrefix = path.."/", dest.."/"
@@ -275,6 +279,7 @@ local function handle(sender, packet)
       for _,v in ipairs(movedFiles) do metadata.files[destPrefix..v.name:sub(#prefix+1)]=v.entry; metadata.files[v.name]=nil end
       for _,v in ipairs(movedDirs) do metadata.dirs[destPrefix..v:sub(#prefix+1)]=true; metadata.dirs[v]=nil end
     end
+    commitParents(parentDirs)
     save(); return { ok = true }
   elseif op == "copy" then
     local dest = Common.safePath(packet.dest)
@@ -283,24 +288,59 @@ local function handle(sender, packet)
     if dest:sub(1, #path + 1) == path .. "/" then
       return { ok = false, error = "cannot copy a directory into itself" }
     end
-    local parentOk, parentErr = ensureParents(dest)
-    if not parentOk then return { ok = false, error = parentErr } end
+    local parentDirs, parentErr = ensureParents(dest)
+    if not parentDirs then return { ok = false, error = parentErr } end
     if metadata.files[path] then
       local data, readErr = stripeRead(metadata.files[path]); if not data then return { ok=false,error=readErr } end
       local entry, writeErr = stripeWrite(data); if not entry then return { ok=false,error=writeErr } end
       metadata.files[dest]=entry
     else
-      local prefix,destPrefix=path.."/",dest.."/"; metadata.dirs[dest]=true
-      local dirs,copies={},{}
-      for name in pairs(metadata.dirs) do if name:sub(1,#prefix)==prefix then dirs[#dirs+1]=name end end
-      for name,entry in pairs(metadata.files) do if name:sub(1,#prefix)==prefix then copies[#copies+1]={name=name,entry=entry} end end
-      for _,name in ipairs(dirs) do metadata.dirs[destPrefix..name:sub(#prefix+1)]=true end
+      local prefix,destPrefix=path.."/",dest.."/"
+      local dirs,copies,staged={}, {}, {}
+      for name in pairs(metadata.dirs) do
+        if name:sub(1,#prefix)==prefix then dirs[#dirs+1]=name end
+      end
+      for name,entry in pairs(metadata.files) do
+        if name:sub(1,#prefix)==prefix then copies[#copies+1]={name=name,entry=entry} end
+      end
+
       for _,item in ipairs(copies) do
-        local data,readErr=stripeRead(item.entry); if not data then return {ok=false,error=readErr} end
-        local entry,writeErr=stripeWrite(data); if not entry then return {ok=false,error=writeErr} end
-        metadata.files[destPrefix..item.name:sub(#prefix+1)]=entry
+        local data,readErr=stripeRead(item.entry)
+        if not data then
+          for _,entry in ipairs(staged) do
+            for _,chunk in ipairs(entry.chunks or {}) do
+              nodeCall(chunk.node, "delete", { key = chunk.key })
+            end
+          end
+          return {ok=false,error=readErr}
+        end
+
+        local entry,writeErr=stripeWrite(data)
+        if not entry then
+          for _,stagedEntry in ipairs(staged) do
+            for _,chunk in ipairs(stagedEntry.chunks or {}) do
+              nodeCall(chunk.node, "delete", { key = chunk.key })
+            end
+          end
+          return {ok=false,error=writeErr}
+        end
+
+        staged[#staged+1] = {
+          path = destPrefix .. item.name:sub(#prefix+1),
+          entry = entry
+        }
+      end
+
+      commitParents(parentDirs)
+      metadata.dirs[dest] = true
+      for _,name in ipairs(dirs) do
+        metadata.dirs[destPrefix..name:sub(#prefix+1)]=true
+      end
+      for _,item in ipairs(staged) do
+        metadata.files[item.path] = item.entry
       end
     end
+    commitParents(parentDirs)
     save(); return { ok = true }
   elseif op == "capacity" then
     local capacity, free = 0, 0

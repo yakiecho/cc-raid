@@ -65,9 +65,13 @@ for _, name in ipairs(fs.list("/raid/notes")) do print(name) end
 
 The adapter routes paths under the configured mountpoint over Rednet. Other paths use the local filesystem. Programs do not need to import `client.lua`.
 
-The adapter implements the CC:Tweaked filesystem operations `open`, `list`, `exists`, `isDir`, `getSize`, `getFreeSpace`, `getCapacity`, `getDrive`, `isReadOnly`, `isDriveRoot`, `attributes`, `find`, `complete`, `makeDir`, `delete`, `move` and `copy`. File handles support read, readLine, readAll, write, writeLine, flush, close and seek. Open modes `r`, `w`, `a`, `r+`, `w+` and their binary variants are supported. Copy and move also work between local storage and RAID.
+The adapter implements the CC:Tweaked filesystem operations `open`, `list`, `exists`, `isDir`, `combine`, `getSize`, `getFreeSpace`, `getCapacity`, `getDrive`, `isReadOnly`, `isDriveRoot`, `attributes`, `find`, `complete`, `makeDir`, `delete`, `move` and `copy`. File handles support read, readLine, readAll, write, writeLine, flush, close and seek. Open modes `r`, `w`, `a`, `r+`, `w+` and their binary variants are supported. Copy and move also work between local storage and RAID.
 
-This is a Lua-level hook, not a native mount or security boundary. It cannot intercept function references saved before installation, custom environments with another `fs` table, or code that replaces the API later. Load `unfs.lua` in each independent environment that needs the mount. The current file-handle implementation buffers a complete file in client memory and sends complete file contents over Rednet, so very large files remain constrained by available RAM and Rednet packet size.
+`fs.combine` recognizes the mount name as a root alias. For example, `edit raid/a.lua` resolves to `/raid/a.lua` even when the current directory is elsewhere. `fs.find` returns an empty result for missing paths, and `fs.complete` follows CraftOS completion rules, including hidden-file and directory suggestions.
+
+This is a Lua-level hook, not a native mount or security boundary. It cannot intercept individual function references saved before installation, or isolated environments which use a different `fs` table. Load `unfs.lua` in each independent environment that needs the mount. The current file-handle implementation buffers a complete file in client memory and sends complete file contents over Rednet, so very large files remain constrained by available RAM and Rednet packet size.
+
+**Radiance UnBIOS:** update `boot/radbios/unbios.lua` from the companion `cc-radiance` repository. It installs the mount-aware `fs.combine` wrapper before the replacement BIOS copies the native filesystem API. Network-backed file operations are still installed later by `unfs.lua`, once the Rednet API is available. The early wrapper reads `filesystem.mountpoint` and `filesystem.mode` from `/usr/lib/ccraid/config.lua`.
 
 ### Network API
 
