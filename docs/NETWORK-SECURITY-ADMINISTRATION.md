@@ -89,15 +89,24 @@ A wired network must carry CC-RAID Rednet packets. Data access must still follow
 
 ## 4. Installation and Configuration
 
-Copy the complete repository directory to `/usr/lib/ccraid` on every participating computer. All participants must run the same CC-RAID version.
-
-Run the setup program on each computer:
+Run the installer on every Master, Storage Node, and Client computer:
 
 ```sh
-/usr/lib/ccraid/setup.lua
+wget https://cdn.jsdelivr.net/gh/yakiecho/cc-raid@main/install.lua install.lua
+install.lua
 ```
 
-Configure the Master first, then the Storage Nodes, and finally the Clients.
+The installer uses jsDelivr by default. To download the package files from GitHub instead, run:
+
+```sh
+install.lua --github
+```
+
+The installer reads the current GitHub commit and recursive repository tree, then downloads the selected files from that exact commit. It verifies each downloaded file against the size reported by GitHub. Files are staged in `/usr/lib/ccraid.installing`; the active `/usr/lib/ccraid` directory is replaced only after the downloads complete.
+
+When updating an existing installation, the installer preserves the current `config.lua` values and adds missing defaults from `config.example.lua`. It does not replace the computer's root `startup.lua`. On a fresh installation, it offers to run `/usr/lib/ccraid/setup.lua` to configure the computer role and security settings.
+
+Install or update every participant to the same CC-RAID revision. Configure the Master first, then the Storage Nodes, and finally the Clients.
 
 ### Master
 
@@ -168,12 +177,43 @@ On every Client:
 
 Run administration commands from a Client computer. The `admin.lua` file must be installed with the rest of the package in `/usr/lib/ccraid`.
 
+### Radiance Client
+
+If the installer detects the Radiance Service Manager, it installs the unit file at:
+
+```text
+/etc/radiance/services/ccraid-client.service
+```
+
+Configure the computer with `role = "client"` in `/usr/lib/ccraid/config.lua`. Then enable the service:
+
+```sh
+systemctl daemon-reload
+systemctl enable ccraid-client
+systemctl status ccraid-client
+```
+
+The service manager launches `/usr/lib/ccraid/ccraid-client-service.lua` in a managed Multishell tab. The script loads `unfs.lua`, which installs the filesystem hooks in the shared CraftOS runtime. Enabling the unit starts it immediately and makes it start with Radiance. Stopping the service calls `UnFS.uninstall()` and restores the original filesystem functions.
+
+Use the service manager to control the Client:
+
+```sh
+systemctl start ccraid-client
+systemctl stop ccraid-client
+systemctl restart ccraid-client
+systemctl disable ccraid-client
+```
+
+Do not also run `/usr/lib/ccraid/startup.lua` as a standalone Client startup entry on the same Radiance computer. The service owns the Client filesystem hook. The installer only adds the unit file; it does not modify Radiance's service manager, BIOS, or core files.
+
 ### Startup Order
 
-1. Run `startup.lua` on the Master.
-2. Run `startup.lua` on every Storage Node.
+For Master and Storage Node computers, run `/usr/lib/ccraid/startup.lua` from the existing startup sequence or start it manually. On a standalone Client, run the same entrypoint from its startup sequence. On a Radiance Client, use the service described above instead.
+
+1. Start the Master.
+2. Start every Storage Node.
 3. Wait for the Storage Nodes to announce themselves and for the Master to register them.
-4. Start the Client or restart its computer so it can perform its single startup check against the Master.
+4. Start the Client service or standalone Client runtime. The Client performs one startup check against the Master.
 
 A Storage Node sends an announcement every 5 seconds. The Master considers its status stale after 15 seconds without an announcement.
 
