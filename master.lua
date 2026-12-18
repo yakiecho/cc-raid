@@ -294,20 +294,40 @@ local function handleAdmin(sender, packet)
     return { ok = true, nodes = result }
   elseif op == "admin_clients" then
     local result, now = {}, os.epoch("utc")
+    local security = cfg.security or {}
     for _, client in ipairs(sortedRecords(metadata.clients)) do
+      local id = tonumber(client.id)
       local age = math.max(0, now - (tonumber(client.last_seen) or 0))
       result[#result + 1] = {
-        id = tonumber(client.id),
+        id = id,
         first_seen = tonumber(client.first_seen) or 0,
         last_seen = tonumber(client.last_seen) or 0,
         age_ms = age,
         online = age <= CLIENT_ACTIVE_TTL,
         requests = tonumber(client.requests) or 0,
         last_operation = tostring(client.last_operation or "unknown"),
-        administrator = listContains((cfg.security or {}).admin_ids, tonumber(client.id))
+        allowed = listContains(security.allowed_ids, id),
+        administrator = listContains(security.admin_ids, id)
       }
     end
     return { ok = true, clients = result }
+  elseif op == "admin_access" then
+    local security = cfg.security or {}
+    local function copyIds(values)
+      local result = {}
+      for _, id in ipairs(type(values) == "table" and values or {}) do
+        result[#result + 1] = tonumber(id) or id
+      end
+      table.sort(result, function(a, b) return tostring(a) < tostring(b) end)
+      return result
+    end
+    return {
+      ok = true,
+      security_mode = security.mode or "off",
+      allowed_clients = copyIds(security.allowed_ids),
+      allowed_nodes = copyIds(security.allowed_node_ids),
+      administrators = copyIds(security.admin_ids)
+    }
   elseif op == "admin_node_refresh" then
     local nodeId = validComputerId(packet.node_id)
     if not nodeId or not metadata.nodes[tostring(nodeId)] then
