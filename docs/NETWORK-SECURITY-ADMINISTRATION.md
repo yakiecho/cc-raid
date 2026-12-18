@@ -126,6 +126,18 @@ security = {
 
 ID в примере условные. Замени их на ID своих компьютеров.
 
+Если Master уже настроен и ты добавляешь администрирование, не запускай `setup.lua` повторно: он создаёт новый конфиг и может перезаписать текущие параметры. Добавь в существующий `config.lua` поле `admin_ids` внутри `security`. В режиме `allowlist` тот же ID должен быть и в `allowed_ids`:
+
+```lua
+security = {
+  -- остальные существующие поля оставь без изменений
+  allowed_ids = { 31, 32 },
+  admin_ids = { 31 }
+}
+```
+
+Перезапусти Master после ручного изменения конфига.
+
 ### Storage Node
 
 На каждом компьютере с дисководами:
@@ -195,7 +207,7 @@ BLAKE3-подпись проверяет подлинность и целост�
 Общий формат:
 
 ```sh
-admin.lua <command> [argument]
+/usr/lib/ccraid/admin.lua <command> [argument]
 ```
 
 ### Состояние и диагностика
@@ -204,7 +216,8 @@ admin.lua <command> [argument]
 |---|---|
 | `admin.lua status` | Состояние Master, массива, узлов, клиентов, объём и заполненность |
 | `admin.lua nodes` | Список зарегистрированных Storage Node и их состояние |
-| `admin.lua clients` | Список Client, активность, количество запросов и права администратора |
+| `admin.lua clients` | Список Client, активность, количество запросов, ACL-доступ и права администратора |
+| `admin.lua access` | Текущие списки разрешённых клиентов, узлов и администраторов |
 | `admin.lua node <id>` | Запросить состояние узла и немедленно повторить проверку маркеров всех его дисков |
 | `admin.lua verify-node <id>` | То же, что `node` |
 
@@ -256,13 +269,17 @@ admin.lua <command> [argument]
 ### Пример
 
 ```sh
+cd /usr/lib/ccraid
 admin.lua status
 admin.lua nodes
 admin.lua node 11
 admin.lua clients
+admin.lua access
 admin.lua grant-admin 32
 admin.lua backup
 ```
+
+Также можно вызывать программу по полному пути: `/usr/lib/ccraid/admin.lua status`.
 
 Команды передают запросы Client -> Master по обычному Rednet-протоколу CC-RAID. Master проверяет пакет, ID и права администратора до выполнения операции. Запросы к Storage Node Master подписывает и отправляет отдельно; клиент не может обращаться к ним в обход Master.
 
