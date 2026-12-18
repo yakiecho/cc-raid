@@ -1,8 +1,46 @@
 --- The BLAKE3 cryptographic hash function.
 
-local expect = require "cc.expect".expect
-local lassert = require "ccryptolib.internal.util".lassert
-local packing = require "ccryptolib.internal.packing"
+-- CC-RAID vendors this module under vendor/ccryptolib. Resolve its
+-- internal files directly so loading does not depend on package.path.
+local function loadDependency(moduleName, relativePath)
+    local paths = rawget(_G, "__ccraid_paths")
+    if type(paths) == "table" and type(paths.resolve) == "function" then
+        return dofile(paths.resolve(relativePath))
+    end
+    if type(require) == "function" then
+        return require(moduleName)
+    end
+    error("cannot load BLAKE3 dependency: " .. moduleName, 2)
+end
+
+local function fallbackExpect(index, value, ...)
+    local expected = {}
+    for i = 1, select("#", ...) do
+        local wanted = select(i, ...)
+        if type(value) == wanted then return value end
+        expected[#expected + 1] = wanted
+    end
+    error(("bad argument #%d (%s expected, got %s)"):format(
+        index, table.concat(expected, " or "), type(value)
+    ), 3)
+end
+
+local expect = fallbackExpect
+if type(require) == "function" then
+    local ok, ccExpect = pcall(require, "cc.expect")
+    if ok and type(ccExpect) == "table" and type(ccExpect.expect) == "function" then
+        expect = ccExpect.expect
+    end
+end
+
+local lassert = loadDependency(
+    "ccryptolib.internal.util",
+    "vendor/ccryptolib/internal/util.lua"
+).lassert
+local packing = loadDependency(
+    "ccryptolib.internal.packing",
+    "vendor/ccryptolib/internal/packing.lua"
+)
 
 local unpack = unpack or table.unpack
 local bxor = bit32.bxor
