@@ -15,6 +15,7 @@ A networked RAID-0 file store for CC:Tweaked.
 - `raid-shell.lua`: legacy compatibility entrypoint; installs the driver without managing a shell.
 - `setup.lua`: interactive configuration generator.
 - `admin.lua`: authenticated administration CLI for nodes, clients, access lists and metadata backups.
+- `docs/NETWORK-SECURITY-ADMINISTRATION.md`: full network topology, installation, security and admin command guide.
 
 The master stores file metadata and distributes fixed-size chunks across registered storage nodes. Each node writes chunks to its locally mounted disk-drive media. This is intentional: a disk drive's mounted filesystem belongs to the computer hosting that drive, so a remote peripheral call alone does not give the master access to the remote mount path.
 
