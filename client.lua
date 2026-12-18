@@ -394,10 +394,43 @@ function Client:stat(path)
   return response.stat
 end
 
-function Client:capacity()
+function Client:storage()
   local response, err = self:request("capacity", {}, self.queryTimeout)
   if not response then return nil, err end
-  return response.capacity, response.free
+
+  local capacity = tonumber(response.capacity)
+  local free = tonumber(response.free)
+  if not capacity or not free
+    or capacity < 0 or free < 0
+    or capacity ~= capacity or free ~= free
+    or capacity == math.huge or free == math.huge then
+    return nil, "invalid RAID storage statistics"
+  end
+
+  free = math.min(free, capacity)
+  local used = math.max(0, capacity - free)
+  local usedPercent = capacity > 0 and (used / capacity) * 100 or 0
+
+  return {
+    available = response.available == true,
+    complete = response.complete == true,
+    capacity = capacity,
+    free = free,
+    used = used,
+    used_percent = usedPercent,
+    online_nodes = tonumber(response.online_nodes) or 0,
+    registered_nodes = tonumber(response.registered_nodes) or 0,
+    disks = tonumber(response.disks) or 0
+  }
+end
+
+-- Keep the original first two return values for existing callers.
+-- Additional values expose used bytes, occupancy percentage and full stats.
+function Client:capacity()
+  local storage, err = self:storage()
+  if not storage then return nil, err end
+  return storage.capacity, storage.free, storage.used,
+    storage.used_percent, storage
 end
 
 return Client
