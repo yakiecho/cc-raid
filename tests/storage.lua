@@ -131,6 +131,9 @@ expect(connected, "Master is unavailable: " .. tostring(connectionError))
 local function readAvailableStats(label)
   local stats, err = raid:storage()
   expect(stats ~= nil, label .. ": cannot read storage statistics: " .. tostring(err))
+  expect(stats.verified_disks == stats.disks and stats.unverified_disks == 0,
+    label .. ": only " .. tostring(stats.verified_disks) .. "/"
+      .. tostring(stats.disks) .. " mounted disks passed the marker check")
   expect(stats.available and stats.complete,
     label .. ": not all registered storage nodes are available")
   expect(stats.capacity > 0, label .. ": RAID capacity is zero")
