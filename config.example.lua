@@ -13,6 +13,7 @@ return {
     token = "CHANGE-THIS-TO-A-LONG-RANDOM-SECRET",
     allowed_ids = {}, -- client computer IDs, master-side allowlist
     allowed_node_ids = {}, -- storage node computer IDs, master-side allowlist
+    admin_ids = {}, -- client computer IDs allowed to run admin.lua commands
   },
   filesystem = {
     enabled = true,
