@@ -26,7 +26,7 @@ Copy the complete repository tree to each participating computer. The recommende
 
 Run `/usr/lib/ccraid/setup.lua` (or `setup.lua` from the repository root) to generate the local config. The path helper resolves package files relative to the installation directory, so the current shell directory does not have to be the CC-RAID directory.
 
-For a standalone client, run `startup.lua` with `role = "client"`. It installs the filesystem hook and then starts the normal CraftOS shell.
+For a standalone client, run `startup.lua` with `role = "client"`. It installs the filesystem hook and returns. CraftOS then continues its normal startup flow and launches the shell. Do not start a second shell from `raid-shell.lua`.
 
 For a Radiance client, configure the service manager to launch `/usr/lib/ccraid/ccraid-client-service.lua`. The service installs the same hook in the current CraftOS runtime and keeps it active. Stopping the service restores the original `fs` methods. The service does not modify Radiance core files.
 
