@@ -59,11 +59,14 @@ local function testAvailabilityAggregation()
   expect(allOnline.online_nodes == 2 and allOnline.registered_nodes == 2,
     "aggregate node counts are incorrect")
   expect(allOnline.disks == 3, "aggregate disk count is incorrect")
+  expect(allOnline.verified_disks == 3 and allOnline.unverified_disks == 0,
+    "aggregate verified disk count is incorrect")
 
   local oneOffline = Storage.aggregate({
     [10] = {
       last_seen = now - 1000,
       disks = 1,
+      verified_disks = 1,
       capacity = 1000,
       free = 400,
       stats_complete = true
@@ -71,6 +74,7 @@ local function testAvailabilityAggregation()
     [11] = {
       last_seen = now - 16000,
       disks = 2,
+      verified_disks = 2,
       capacity = 3000,
       free = 1500,
       stats_complete = true
@@ -86,6 +90,7 @@ local function testAvailabilityAggregation()
     [10] = {
       last_seen = now - 1000,
       disks = 1,
+      verified_disks = 0,
       capacity = 1000,
       free = 400,
       stats_complete = false
@@ -93,6 +98,8 @@ local function testAvailabilityAggregation()
   }, now, 15000)
   expect(not incomplete.available,
     "a node with invalid disk statistics was reported as available")
+  expect(incomplete.verified_disks == 0 and incomplete.unverified_disks == 1,
+    "unverified disk totals are incorrect")
 
   local noneOnline = Storage.aggregate({}, now, 15000)
   expect(not noneOnline.available and noneOnline.capacity == 0,
