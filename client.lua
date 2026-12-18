@@ -399,7 +399,10 @@ function Client:storage()
     used_percent = usedPercent,
     online_nodes = tonumber(response.online_nodes) or 0,
     registered_nodes = tonumber(response.registered_nodes) or 0,
-    disks = tonumber(response.disks) or 0
+    disks = tonumber(response.disks) or 0,
+    verified_disks = tonumber(response.verified_disks) or 0,
+    unverified_disks = tonumber(response.unverified_disks)
+      or math.max(0, (tonumber(response.disks) or 0) - (tonumber(response.verified_disks) or 0)
   }
 end
 
