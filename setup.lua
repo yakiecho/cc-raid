@@ -74,7 +74,6 @@ local config = {
   request_timeout = 30,
   query_timeout = 2.5,
   connect_timeout = 2.5,
-  offline_retry_interval = 5,
   filesystem = { enabled = fsMode ~= "disabled", mode = fsMode, mountpoint = mountpoint },
   master_id = masterId,
   security = {
