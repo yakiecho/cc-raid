@@ -11,7 +11,7 @@ A networked RAID-0 file store for CC:Tweaked.
 - `unfs.lua`: installs hooks into the existing global `fs` table.
 - `ccraid-client-service.lua`: optional background entrypoint for Radiance service managers.
 - `lib/path.lua`: resolves package files independently of the current working directory.
-- `raid-shell.lua`: starts the normal CraftOS shell after installing the hooks.
+- `raid-shell.lua`: legacy compatibility entrypoint; installs the driver without managing a shell.
 - `setup.lua`: interactive configuration generator.
 
 The master stores file metadata and distributes fixed-size chunks across registered storage nodes. Each node writes chunks to its locally mounted disk-drive media. This is intentional: a disk drive's mounted filesystem belongs to the computer hosting that drive, so a remote peripheral call alone does not give the master access to the remote mount path.
@@ -26,7 +26,7 @@ Copy the complete repository tree to each participating computer. The recommende
 
 Run `/usr/lib/ccraid/setup.lua` (or `setup.lua` from the repository root) to generate the local config. The path helper resolves package files relative to the installation directory, so the current shell directory does not have to be the CC-RAID directory.
 
-For a standalone client, run `startup.lua` with `role = "client"`. It installs the filesystem hook and returns. CraftOS then continues its normal startup flow and launches the shell. Do not start a second shell from `raid-shell.lua`.
+For a standalone client, run `startup.lua` with `role = "client"`. It loads the filesystem driver and returns. CraftOS continues its own startup flow and launches the normal shell. CC-RAID does not create a prompt, replace the shell or manage the terminal.
 
 For a Radiance client, configure the service manager to launch `/usr/lib/ccraid/ccraid-client-service.lua`. The service installs the same hook in the current CraftOS runtime and keeps it active. Stopping the service restores the original `fs` methods. The service does not modify Radiance core files.
 
@@ -84,15 +84,15 @@ The test exercises the mount listing, `open` modes, text and binary writes, `see
 
 ### Error handling on standard CraftOS
 
-The RAID filesystem adapter catches remote operation and transport failures and reports them without terminating the CraftOS shell. The mount root is checked against the Master when queried, so entering `/raid` fails visibly if the Master is unreachable or access is denied. A disconnected network reports a timeout.
+The RAID filesystem adapter contains remote transport failures. If the Master does not answer, the filesystem calls return safe fallback values and the adapter does not print connection errors to the terminal. The local filesystem remains available. A missing RAID path may look like an empty or unavailable path while the client is offline.
 
-An authentication rejection is sent as an explicit `auth_rejected` reply, allowing a client with a wrong token to display `access denied`. Other replies with an invalid authenticator are ignored while the client waits for a valid reply or timeout. This prevents a forged or modified response from generating a misleading authentication error. This behavior requires the updated Master and Client protocol implementation, so update both sides together. The computer remains running and the local filesystem stays available. A failed operation does not imply that the remote file was changed.
-
-If the client cannot initialize the mount, for example because no modem is attached, the reason is printed and CraftOS continues without the RAID mount. Fix the cause and reinstall the hook by running `unfs.lua` or rebooting.
+An authentication rejection is sent as an explicit `auth_rejected` reply. Replies with an invalid authenticator are ignored while the client waits for a valid reply or timeout. This prevents a forged or modified response from generating a misleading authentication error. This behavior requires the updated Master and Client protocol implementation, so update both sides together. A valid error reply from a reachable Master can still be returned to the calling program. A failed operation does not imply that the remote file was changed.
 
 ### Offline client behavior
 
-The client checks the Master exactly once when the filesystem adapter starts. If there is no connection, it prints `RAID not found. Check connection.` and disables remote operations for the rest of that Lua runtime. Reconnecting the cable does not trigger another probe; restart the client computer to check again.
+The client sends one startup probe to the Master. If no reply arrives, the client stays offline for the rest of that Lua runtime. It does not retry, poll or reconnect automatically, even after the modem or network becomes available. The filesystem hook remains a passive driver and returns safe fallback values without writing errors to the terminal. Restart the computer or client runtime to perform a new startup probe.
+
+If the client was online and a later request times out, it also switches to the offline state. No subsequent filesystem call sends another packet during that runtime.
 
 The client preserves unrelated CraftOS events while waiting for a Rednet reply. Keyboard, paste, mouse and terminal events are returned to the event queue after the network request completes, rather than being consumed by the receive loop.
 
