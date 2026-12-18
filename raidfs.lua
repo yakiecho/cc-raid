@@ -142,7 +142,16 @@ end
 local lastReportedError
 local lastReportedAt = -math.huge
 
+local function isClientOnline()
+  local online = client:status()
+  return online == true
+end
+
 local function reportFilesystemError(operation, message)
+  -- A missing startup reply or a later transport timeout permanently marks
+  -- this runtime offline. Never turn that state into terminal noise.
+  if not isClientOnline() then return end
+
   message = tostring(message)
   local now = os.clock()
   local key = operation .. "\0" .. message
@@ -364,12 +373,14 @@ local function openRemote(path, mode)
       local result = table.pack(pcall(client.write, client, path, data))
       if not result[1] then
         local message = tostring(result[2])
+        if not isClientOnline() then return nil end
         reportFilesystemError("write " .. path, message)
         return nil, message
       end
 
       if not result[2] then
         local message = tostring(result[3] or "remote write failed")
+        if not isClientOnline() then return nil end
         reportFilesystemError("write " .. path, message)
         return nil, message
       end
@@ -948,9 +959,11 @@ end
 -- than letting a remote access error escape through the CraftOS shell/BIOS.
 -- The filesystem remains mounted; the failed operation returns a safe value.
 local function fallbackOpen(message)
+  if message == nil then return nil end
   return nil, tostring(message)
 end
 local function fallbackFalse(message)
+  if message == nil then return false end
   return false, tostring(message)
 end
 
@@ -989,7 +1002,12 @@ for name, original in pairs(proxy) do
         if message:sub(1, #REMOTE_ERROR_PREFIX) ~= REMOTE_ERROR_PREFIX then
           error(result[2], 0)
         end
+
         message = message:sub(#REMOTE_ERROR_PREFIX + 1)
+        if not isClientOnline() then
+          return fallbackFunction(nil, ...)
+        end
+
         reportFilesystemError(methodName, message)
         return fallbackFunction(message, ...)
       end
@@ -999,6 +1017,10 @@ for name, original in pairs(proxy) do
         and type(second) == "string"
         and second:sub(1, #REMOTE_ERROR_PREFIX) == REMOTE_ERROR_PREFIX then
         local message = second:sub(#REMOTE_ERROR_PREFIX + 1)
+        if not isClientOnline() then
+          return fallbackFunction(nil, ...)
+        end
+
         reportFilesystemError(methodName, message)
         return fallbackFunction(message, ...)
       end
