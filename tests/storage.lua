@@ -104,7 +104,7 @@ print("Storage availability unit checks passed.")
 -- removes it afterwards. It deliberately keeps a free-space reserve.
 local MAX_FILL_BYTES = 512 * 1024
 local RESERVE_BYTES = 256 * 1024
-local MAX_FILE_BYTES = 128 * 1024
+local MAX_FILE_BYTES = 64 * 1024
 local STATS_REFRESH_TIMEOUT = 25
 local FREE_SPACE_TOLERANCE = 8192
 
