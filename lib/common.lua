@@ -2,9 +2,19 @@ local M = {}
 M.PROTOCOL = "ccraid-v1"
 M.NODE_PROTOCOL = "ccraid-node-v1"
 
+local function configPath()
+  local paths = rawget(_G, "__ccraid_paths")
+  if type(paths) == "table" and type(paths.resolve) == "function" then
+    return paths.resolve("config.lua")
+  end
+  return "config.lua"
+end
+
 function M.loadConfig()
-  local ok, cfg = pcall(dofile, "config.lua")
-  if not ok or type(cfg) ~= "table" then error("config.lua missing or invalid. Run setup.lua.", 0) end
+  local ok, cfg = pcall(dofile, configPath())
+  if not ok or type(cfg) ~= "table" then
+    error("config.lua missing or invalid. Run setup.lua.", 0)
+  end
   cfg.protocol = cfg.protocol or M.PROTOCOL
   cfg.security = cfg.security or { mode = "off" }
   cfg.security.mode = cfg.security.mode or "off"

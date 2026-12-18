@@ -1,3 +1,23 @@
+local Paths = rawget(_G, "__ccraid_paths")
+if type(Paths) ~= "table" then
+  local candidates = {}
+  local running = shell and shell.getRunningProgram and shell.getRunningProgram()
+  if type(running) == "string" and running ~= "" then candidates[#candidates + 1] = fs.getDir(running) end
+  candidates[#candidates + 1] = "/usr/lib/ccraid"
+  candidates[#candidates + 1] = "usr/lib/ccraid"
+  candidates[#candidates + 1] = ""
+  for _, root in ipairs(candidates) do
+    local path = root == "" and "lib/path.lua" or fs.combine(root, "lib/path.lua")
+    if fs.exists(path) then
+      Paths = dofile(path)
+      Paths.setRoot(root)
+      rawset(_G, "__ccraid_paths", Paths)
+      break
+    end
+  end
+end
+if type(Paths) ~= "table" then error("CC-RAID path helper not found", 0) end
+
 local function ask(prompt, default)
   write(prompt .. " [" .. tostring(default) .. "]: ")
   local value = read()
@@ -56,7 +76,7 @@ local config = {
   master_id = masterId,
   security = { mode = mode, token = token, allowed_ids = allowed, allowed_node_ids = allowedNodes },
 }
-local h = fs.open("config.lua", "w")
+local h = fs.open(Paths.resolve("config.lua"), "w")
 h.write("return " .. textutils.serialize(config) .. "\n")
 h.close()
 print("Saved config.lua. Run startup.lua.")

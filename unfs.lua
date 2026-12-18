@@ -1,25 +1,76 @@
-local RAIDFS
+local function bootstrapPaths()
+  local cached = rawget(_G, "__ccraid_paths")
+  if type(cached) == "table" then return cached end
 
-local M = {}
-local installed = false
-local original = {}
-local adapter
+  local candidates = {}
+  local running = shell and shell.getRunningProgram and shell.getRunningProgram()
+  if type(running) == "string" and running ~= "" then
+    candidates[#candidates + 1] = fs.getDir(running)
+  end
+  candidates[#candidates + 1] = "/usr/lib/ccraid"
+  candidates[#candidates + 1] = "usr/lib/ccraid"
+  candidates[#candidates + 1] = ""
+
+  local seen = {}
+  for _, root in ipairs(candidates) do
+    if not seen[root] then
+      seen[root] = true
+      local path = root == "" and "lib/path.lua" or fs.combine(root, "lib/path.lua")
+      if fs.exists(path) then
+        local paths = dofile(path)
+        paths.setRoot(root)
+        rawset(_G, "__ccraid_paths", paths)
+        return paths
+      end
+    end
+  end
+
+  error("CC-RAID path helper not found. Expected lib/path.lua beside the installation.", 0)
+end
+
+local Paths = bootstrapPaths()
 local config
 
+local M = {}
 local METHODS = {
   "open", "list", "exists", "isDir", "getSize", "getFreeSpace",
   "getCapacity", "getDrive", "isReadOnly", "isDriveRoot",
   "attributes", "find", "complete", "makeDir", "delete", "move", "copy"
 }
 
+local native = _G.fs
+if type(native) ~= "table" then error("unfs: global fs table is unavailable", 0) end
+
+local registry = rawget(_G, "__ccraid_fs_hooks")
+if type(registry) ~= "table" then
+  registry = setmetatable({}, { __mode = "k" })
+  rawset(_G, "__ccraid_fs_hooks", registry)
+end
+
+local marker = rawget(native, "__ccraid_hook")
+local previous = registry[native]
+if type(marker) == "table" and type(marker.manager) == "table"
+  and marker.manager.status and marker.manager.status().installed then
+  return marker.manager
+end
+if type(previous) == "table" and previous.status and previous.status().installed then
+  return previous
+end
+
+local original = {}
+local adapter
+local installed = false
+
 local function loadSettings(options)
   options = options or {}
   local cfg = {}
-  local ok, value = pcall(dofile, "config.lua")
+  local ok, value = pcall(Paths.load, "config.lua")
   if ok and type(value) == "table" then cfg = value end
+
   local settings = type(cfg.filesystem) == "table" and cfg.filesystem or {}
   local enabled = settings.enabled ~= false
   if options.enabled ~= nil then enabled = options.enabled end
+
   return {
     enabled = enabled,
     mode = options.mode or settings.mode or "transparent",
@@ -34,30 +85,48 @@ local function validate(settings)
   if type(settings.mountpoint) ~= "string" or settings.mountpoint == "" then
     error("unfs: invalid mountpoint", 0)
   end
+
   settings.mountpoint = settings.mountpoint:gsub("\\", "/"):gsub("/+", "/")
-  if settings.mountpoint:sub(1, 1) ~= "/" then settings.mountpoint = "/" .. settings.mountpoint end
-  if #settings.mountpoint > 1 then settings.mountpoint = settings.mountpoint:gsub("/+$", "") end
-  if settings.mountpoint == "/" then error("unfs: root cannot be used as mountpoint", 0) end
+  if settings.mountpoint:sub(1, 1) ~= "/" then
+    settings.mountpoint = "/" .. settings.mountpoint
+  end
+  if #settings.mountpoint > 1 then
+    settings.mountpoint = settings.mountpoint:gsub("/+$", "")
+  end
+  if settings.mountpoint == "/" then
+    error("unfs: root cannot be used as mountpoint", 0)
+  end
+
   for segment in settings.mountpoint:gmatch("[^/]+") do
-    if segment == "." or segment == ".." then error("unfs: mountpoint cannot contain dot segments", 0) end
+    if segment == "." or segment == ".." then
+      error("unfs: mountpoint cannot contain dot segments", 0)
+    end
   end
 end
 
 function M.install(options)
   if installed then return M end
+
   config = loadSettings(options)
   validate(config)
-  if not config.enabled or config.mode == "disabled" then return M end
+  if not config.enabled or config.mode == "disabled" then
+    return M
+  end
 
-  local native = _G.fs
-  if type(native) ~= "table" then error("unfs: global fs table is unavailable", 0) end
-  RAIDFS = dofile("raidfs.lua")
+  local RAIDFS = Paths.load("raidfs.lua")
   adapter = RAIDFS.wrap()
 
-  -- Keep the original fs table identity. Existing references to _G.fs remain valid.
+  -- Patch the existing API table in place. Programs holding fs references see the hook.
   for _, name in ipairs(METHODS) do
-    if type(native[name]) == "function" then original[name] = native[name] end
-    if type(adapter[name]) == "function" then native[name] = adapter[name] end
+    if type(native[name]) == "function" then
+      original[name] = native[name]
+    end
+  end
+
+  for name in pairs(original) do
+    if type(adapter[name]) == "function" then
+      native[name] = adapter[name]
+    end
   end
 
   installed = true
@@ -66,8 +135,13 @@ end
 
 function M.uninstall()
   if not installed then return false end
-  for name, fn in pairs(original) do _G.fs[name] = fn end
+
+  for name, fn in pairs(original) do
+    native[name] = fn
+  end
+
   original = {}
+  adapter = nil
   installed = false
   return true
 end
@@ -83,11 +157,16 @@ function M.status()
 end
 
 function M.native()
-  if not installed then return _G.fs end
+  if not installed then return native end
   local copy = {}
-  for name, fn in pairs(original) do copy[name] = fn end
+  for key, value in pairs(native) do
+    if key ~= "__ccraid_hook" then copy[key] = value end
+  end
+  for key, fn in pairs(original) do copy[key] = fn end
   return copy
 end
 
+registry[native] = M
 M.install()
+rawset(native, "__ccraid_hook", { manager = M })
 return M

@@ -9,6 +9,8 @@ A networked RAID-0 file store for CC:Tweaked.
 - `client.lua`: direct Rednet client API for other CC:Tweaked programs.
 - `raidfs.lua`: remote filesystem driver and file-handle implementation.
 - `unfs.lua`: installs hooks into the existing global `fs` table.
+- `ccraid-client-service.lua`: optional background entrypoint for Radiance service managers.
+- `lib/path.lua`: resolves package files independently of the current working directory.
 - `raid-shell.lua`: starts the normal CraftOS shell after installing the hooks.
 - `setup.lua`: interactive configuration generator.
 
@@ -16,13 +18,17 @@ The master stores file metadata and distributes fixed-size chunks across registe
 
 ## Install
 
-Copy the repository files to each participating computer. Configure `config.lua` on each computer:
+Copy the complete repository tree to each participating computer. The recommended install directory is `/usr/lib/ccraid`. Configure `config.lua` on each computer:
 
 - Master: `role = "master"`
 - Storage computer: `role = "node"`, with one or more disk drives attached locally
 - Client: `role = "client"`
 
-Run `setup.lua` to generate a local config, then run `startup.lua` or the role script manually.
+Run `/usr/lib/ccraid/setup.lua` (or `setup.lua` from the repository root) to generate the local config. The path helper resolves package files relative to the installation directory, so the current shell directory does not have to be the CC-RAID directory.
+
+For a standalone client, run `startup.lua` with `role = "client"`. It installs the filesystem hook and then starts the normal CraftOS shell.
+
+For a Radiance client, configure the service manager to launch `/usr/lib/ccraid/ccraid-client-service.lua`. The service installs the same hook in the current CraftOS runtime and keeps it active. Stopping the service restores the original `fs` methods. The service does not modify Radiance core files.
 
 Each storage computer must have a modem and at least one disk drive with a data disk inserted. Give each disk a unique label if you want easier identification. Configure the storage node with the master computer ID. The master and node must use the same token when security is enabled.
 
@@ -57,7 +63,11 @@ h.close()
 for _, name in ipairs(fs.list("/raid/notes")) do print(name) end
 ```
 
-The adapter routes paths under the configured mountpoint over Rednet. Other paths use the local filesystem. Programs do not need to import `client.lua`. This is a Lua-level hook, not a native mount or security boundary. It cannot intercept function references saved before installation, custom environments with another `fs` table, or code that replaces the API later. Load `unfs.lua` in each independent environment that needs the mount.
+The adapter routes paths under the configured mountpoint over Rednet. Other paths use the local filesystem. Programs do not need to import `client.lua`.
+
+The adapter implements the CC:Tweaked filesystem operations `open`, `list`, `exists`, `isDir`, `getSize`, `getFreeSpace`, `getCapacity`, `getDrive`, `isReadOnly`, `isDriveRoot`, `attributes`, `find`, `complete`, `makeDir`, `delete`, `move` and `copy`. File handles support read, readLine, readAll, write, writeLine, flush, close and seek. Open modes `r`, `w`, `a`, `r+`, `w+` and their binary variants are supported. Copy and move also work between local storage and RAID.
+
+This is a Lua-level hook, not a native mount or security boundary. It cannot intercept function references saved before installation, custom environments with another `fs` table, or code that replaces the API later. Load `unfs.lua` in each independent environment that needs the mount. The current file-handle implementation buffers a complete file in client memory and sends complete file contents over Rednet, so very large files remain constrained by available RAM and Rednet packet size.
 
 ### Network API
 

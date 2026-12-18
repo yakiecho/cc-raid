@@ -1,5 +1,25 @@
-local Common = dofile("lib/common.lua")
-local Locks = dofile("lib/locks.lua")
+local Paths = rawget(_G, "__ccraid_paths")
+if type(Paths) ~= "table" then
+  local candidates = {}
+  local running = shell and shell.getRunningProgram and shell.getRunningProgram()
+  if type(running) == "string" and running ~= "" then candidates[#candidates + 1] = fs.getDir(running) end
+  candidates[#candidates + 1] = "/usr/lib/ccraid"
+  candidates[#candidates + 1] = "usr/lib/ccraid"
+  candidates[#candidates + 1] = ""
+  for _, root in ipairs(candidates) do
+    local path = root == "" and "lib/path.lua" or fs.combine(root, "lib/path.lua")
+    if fs.exists(path) then
+      Paths = dofile(path)
+      Paths.setRoot(root)
+      rawset(_G, "__ccraid_paths", Paths)
+      break
+    end
+  end
+end
+if type(Paths) ~= "table" then error("CC-RAID path helper not found", 0) end
+
+local Common = Paths.load("lib/common.lua")
+local Locks = Paths.load("lib/locks.lua")
 local cfg = Common.loadConfig()
 if cfg.role ~= "master" then error("config role must be master", 0) end
 Common.openRednet()
@@ -104,6 +124,25 @@ local function isDirectory(path)
   return false
 end
 
+local function ensureParents(path)
+  local parent = path:match("^(.*)/[^/]+$")
+  local chain = {}
+  while parent and parent ~= "" do
+    table.insert(chain, 1, parent)
+    parent = parent:match("^(.*)/[^/]+$")
+  end
+
+  for _, directory in ipairs(chain) do
+    if metadata.files[directory] then
+      return nil, "parent is a file: " .. directory
+    end
+  end
+  for _, directory in ipairs(chain) do
+    metadata.dirs[directory] = true
+  end
+  return true
+end
+
 local function listDirectory(path)
   if path ~= "" and not isDirectory(path) then return nil, "not a directory" end
   local prefix = path == "" and "" or path .. "/"
@@ -147,12 +186,13 @@ local function handle(sender, packet)
     if type(packet.data) ~= "string" or path == "" then return { ok = false, error = "invalid write" } end
     if isDirectory(path) then return { ok = false, error = "path is a directory" } end
     local result, err = locks:with("file:" .. path, function()
+      local parentOk, parentErr = ensureParents(path)
+      if not parentOk then error(parentErr, 0) end
       local entry, writeErr = stripeWrite(packet.data)
       if not entry then error(writeErr, 0) end
       local old = metadata.files[path]
+      entry.created = old and (old.created or old.updated) or entry.updated
       metadata.files[path] = entry
-      local parent = path:match("^(.*)/[^/]+$")
-      while parent and parent ~= "" do metadata.dirs[parent] = true; parent = parent:match("^(.*)/[^/]+$") end
       save()
       if old then for _, chunk in ipairs(old.chunks or {}) do nodeCall(chunk.node, "delete", { key = chunk.key }) end end
       return { ok = true, size = entry.size }
@@ -205,7 +245,17 @@ local function handle(sender, packet)
   elseif op == "stat" then
     if path == "" then return { ok = true, stat = { type = "directory", size = 0 } } end
     local entry = metadata.files[path]
-    if entry then return { ok = true, stat = { type = "file", size = entry.size, updated = entry.updated } } end
+    if entry then
+      return {
+        ok = true,
+        stat = {
+          type = "file",
+          size = entry.size,
+          created = entry.created or entry.updated,
+          updated = entry.updated
+        }
+      }
+    end
     if pathExists(path) and isDirectory(path) then return { ok = true, stat = { type = "directory", size = 0 } } end
     return { ok = false, error = "file not found" }
   elseif op == "move" then
@@ -213,6 +263,11 @@ local function handle(sender, packet)
     if not dest or dest == "" or path == "" or path == dest or pathExists(dest) then return { ok = false, error = "invalid or existing destination" } end
     if dest:sub(1,#path+1)==path.."/" then return { ok = false, error = "cannot move directory into itself" } end
     if not pathExists(path) then return { ok = false, error = "source not found" } end
+    if dest:sub(1, #path + 1) == path .. "/" then
+      return { ok = false, error = "cannot copy a directory into itself" }
+    end
+    local parentOk, parentErr = ensureParents(dest)
+    if not parentOk then return { ok = false, error = parentErr } end
     if metadata.files[path] then metadata.files[dest]=metadata.files[path]; metadata.files[path]=nil
     else
       local prefix, destPrefix = path.."/", dest.."/"
@@ -228,6 +283,8 @@ local function handle(sender, packet)
     local dest = Common.safePath(packet.dest)
     if not dest or dest == "" or path == "" or pathExists(dest) then return { ok = false, error = "invalid or existing destination" } end
     if not pathExists(path) then return { ok = false, error = "source not found" } end
+    local parentOk, parentErr = ensureParents(dest)
+    if not parentOk then return { ok = false, error = parentErr } end
     if metadata.files[path] then
       local data, readErr = stripeRead(metadata.files[path]); if not data then return { ok=false,error=readErr } end
       local entry, writeErr = stripeWrite(data); if not entry then return { ok=false,error=writeErr } end
