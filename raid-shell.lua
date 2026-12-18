@@ -29,16 +29,6 @@ local function bootstrapPaths()
 end
 
 local Paths = bootstrapPaths()
-local UnFS = Paths.load("unfs.lua")
-local status = UnFS.status()
-
-if status.installed then
-  print("CC-RAID filesystem active at " .. status.mountpoint)
-  print("Mode: " .. status.mode)
-  print("Hooks installed in the current Lua environment.")
-else
-  print("CC-RAID filesystem hooks are disabled.")
-end
-
--- Return to the boot process. CraftOS starts the normal shell after
--- startup.lua completes; do not create a nested shell with os.run(_G, ...).
+-- Backwards-compatible entrypoint. CC-RAID is a filesystem driver and does
+-- not provide or start a shell; CraftOS/Radiance owns the terminal lifecycle.
+Paths.load("unfs.lua")
