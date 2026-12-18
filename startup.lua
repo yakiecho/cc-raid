@@ -36,7 +36,7 @@ if config.role == "master" then
 elseif config.role == "node" then
   Paths.load("node.lua")
 elseif config.role == "client" then
-  Paths.load("raid-shell.lua")
+  Paths.load("unfs.lua")
 else
   error("Unknown role in config.lua: " .. tostring(config.role), 0)
 end
