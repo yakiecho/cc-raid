@@ -104,7 +104,7 @@ The client preserves unrelated CraftOS events while waiting for a Rednet reply. 
 
 ### Storage capacity and occupancy
 
-Each storage node reports the capacity and free space of its mounted data disks with its regular five-second announcement. The Master aggregates these cached values, so a client storage query does not start a slow status request to every node. A report expires after 15 seconds without an announcement. If any registered node is offline or cannot report valid disk statistics, `complete` and `available` are false; the returned totals then represent only nodes with fresh, valid statistics.
+At startup and whenever a disk is first seen, each storage node creates a hidden `.ccraid/.mount-check` marker on every mounted data disk, then reads it back. The marker contains the node and disk identity; it is private CC-RAID metadata and does not alter user files. Node reports include both the mounted disk count and the number whose marker, capacity and free-space checks passed. The Master aggregates these cached values, so a client storage query does not start a slow status request to every node. A report expires after 15 seconds without an announcement. If any registered node is offline or any mounted disk fails verification, `complete` and `available` are false. Partial capacity totals are still returned for diagnosis, with `verified_disks` and `unverified_disks` showing the disk-level result.
 
 The direct client API returns capacity, occupied space, free space and the occupancy percentage:
 
