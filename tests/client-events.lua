@@ -60,6 +60,16 @@ rednet = {
         response.nodes = 1
       elseif packet.op == "exists" then
         response.exists = true
+      elseif packet.op == "capacity" then
+        response.available = true
+        response.complete = true
+        response.capacity = 4096
+        response.free = 1024
+        response.used = 3072
+        response.used_percent = 75
+        response.online_nodes = 2
+        response.registered_nodes = 2
+        response.disks = 4
       end
       os.queueEvent("rednet_message", master, response, protocol .. "-reply")
     end
@@ -90,6 +100,8 @@ expect(event == "char" and value == "x", "startup check consumed keyboard input"
 -- Repeated filesystem queries while offline must not send more packets.
 local exists, err = client:exists("notes/test.txt")
 expect(exists == false and type(err) == "string", "offline query did not fail cleanly")
+local offlineStorage, storageError = client:storage()
+expect(offlineStorage == nil and type(storageError) == "string", "offline storage check did not fail cleanly")
 expect(sends == 1, "offline client sent another request")
 
 -- Simulate reconnecting the cable. This runtime must stay offline and must
@@ -115,19 +127,33 @@ exists, err = onlineClient:exists("notes/test.txt")
 expect(exists == true and err == nil, "online client request failed")
 expect(sends == 3, "online query did not send exactly one request")
 
+local storage = onlineClient:storage()
+expect(type(storage) == "table", "storage API did not return a statistics table")
+expect(storage.capacity == 4096, "storage capacity is incorrect")
+expect(storage.free == 1024, "storage free space is incorrect")
+expect(storage.used == 3072, "storage used space is incorrect")
+expect(storage.used_percent == 75, "storage occupancy percentage is incorrect")
+expect(storage.online_nodes == 2 and storage.disks == 4, "storage node or disk counts are incorrect")
+expect(sends == 4, "storage check did not use exactly one request")
+
+local capacity, free, used, percent, details = onlineClient:capacity()
+expect(capacity == 4096 and free == 1024, "capacity compatibility API returned incorrect values")
+expect(used == 3072 and percent == 75 and details.used == 3072, "capacity API did not expose usage details")
+expect(sends == 5, "capacity compatibility API did not use exactly one request")
+
 -- A client which was online also becomes permanently offline after one
 -- unanswered operation. Reconnecting must not produce another Rednet packet.
 silent = true
 exists, err = onlineClient:exists("notes/lost-master.txt")
 expect(exists == false and type(err) == "string", "timed-out request did not fail cleanly")
-expect(sends == 4, "timed-out request did not send exactly one packet")
+expect(sends == 6, "timed-out request did not send exactly one packet")
 connected = onlineClient:status()
 expect(not connected, "client remained online after a request timeout")
 
 silent = false
 exists, err = onlineClient:exists("notes/test.txt")
 expect(exists == false and type(err) == "string", "offline client unexpectedly recovered")
-expect(sends == 4, "client retried after a request timeout")
+expect(sends == 6, "client retried after a request timeout")
 
 -- The filesystem driver must keep offline paths quiet and return safe
 -- filesystem values instead of printing transport errors.
@@ -153,7 +179,7 @@ expect(adapter.getCapacity("/raid") == 0, "offline fs.getCapacity did not return
 expect(adapter.delete("/raid/missing.txt") == false, "offline fs.delete did not return a quiet fallback")
 expect(adapter.makeDir("/raid/new-folder") == false, "offline fs.makeDir did not return a quiet fallback")
 expect(#printErrors == 0, "offline filesystem operations printed an error")
-expect(sends == 4, "offline filesystem operations attempted another connection")
+expect(sends == 6, "offline filesystem operations attempted another connection")
 
 printError = originalPrintError
 Paths.load = originalLoad
