@@ -169,10 +169,7 @@ end
 local function allowedNode(sender)
   local security = cfg.security or { mode = "off" }
   if security.mode == "off" or security.mode == "token" then return true end
-  for _, id in ipairs(security.allowed_node_ids or {}) do
-    if id == sender then return true end
-  end
-  return false
+  return listContains(security.allowed_node_ids, sender)
 end
 
 local function discoverNode(sender, packet)
