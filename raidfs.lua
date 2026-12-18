@@ -1033,5 +1033,6 @@ end
 return {
   wrap = function() return proxy end,
   client = client,
+  storage = function() return client:storage() end,
   mountpoint = PREFIX
 }
