@@ -60,6 +60,8 @@ end
 local original = {}
 local adapter
 local installed = false
+local originalShellResolve
+local wrappedShellResolve
 
 local function loadSettings(options)
   options = options or {}
@@ -129,6 +131,24 @@ function M.install(options)
     end
   end
 
+  -- Make the mount name a root-level alias even when the shell is in another
+  -- working directory. CraftOS edit.lua calls shell.resolve before fs APIs.
+  if type(shell) == "table" and type(shell.resolve) == "function" then
+    originalShellResolve = shell.resolve
+    local mountName = config.mountpoint:gsub("^/+", "")
+    wrappedShellResolve = function(path, ...)
+      if type(path) == "string" and path:sub(1, 1) ~= "/" then
+        local normalized = path:gsub("\\", "/"):gsub("/+", "/")
+        if normalized == mountName
+          or normalized:sub(1, #mountName + 1) == mountName .. "/" then
+          return "/" .. normalized
+        end
+      end
+      return originalShellResolve(path, ...)
+    end
+    shell.resolve = wrappedShellResolve
+  end
+
   installed = true
   return M
 end
@@ -139,6 +159,13 @@ function M.uninstall()
   for name, fn in pairs(original) do
     native[name] = fn
   end
+
+  if originalShellResolve and type(shell) == "table"
+    and shell.resolve == wrappedShellResolve then
+    shell.resolve = originalShellResolve
+  end
+  originalShellResolve = nil
+  wrappedShellResolve = nil
 
   original = {}
   adapter = nil
