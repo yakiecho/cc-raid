@@ -188,7 +188,9 @@ end
 
 local function handle(sender, packet)
   if type(packet) ~= "table" or type(packet.op) ~= "string" then return { ok = false, error = "invalid request" } end
-  if not Common.authorized(cfg, sender, packet) then return { ok = false, error = "access denied" } end
+  if not Common.authorized(cfg, sender, packet) then
+    return { ok = false, error = "access denied", auth_rejected = true }
+  end
   local op = packet.op
   if op == "hello" then return { ok = true, master_id = os.getComputerID(), raid = "RAID0", nodes = #activeNodes() } end
   local path = packet.path == "" and "" or Common.safePath(packet.path)
@@ -390,11 +392,15 @@ local function worker()
         if not ok and response == "Terminated" then error("Terminated", 0) end
         if not ok then response = { ok = false, error = tostring(response) } end
         response.request_id = item.packet.request_id
-        local signed, signError = pcall(Common.signPacket, cfg, response, cfg.protocol)
-        if signed then
+        if response.auth_rejected == true then
           rednet.send(item.sender, response, cfg.protocol .. "-reply")
         else
-          printError("CC-RAID: could not sign client response: " .. tostring(signError))
+          local signed, signError = pcall(Common.signPacket, cfg, response, cfg.protocol)
+          if signed then
+            rednet.send(item.sender, response, cfg.protocol .. "-reply")
+          else
+            printError("CC-RAID: could not sign client response: " .. tostring(signError))
+          end
         end
       end
     end
