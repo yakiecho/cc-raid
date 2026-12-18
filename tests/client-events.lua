@@ -111,6 +111,39 @@ exists, err = onlineClient:exists("notes/test.txt")
 expect(exists == true and err == nil, "online client request failed")
 expect(sends == 3, "online query did not send exactly one request")
 
+-- A client which was online also becomes permanently offline after one
+-- unanswered operation. Reconnecting must not produce another Rednet packet.
+silent = true
+exists, err = onlineClient:exists("notes/lost-master.txt")
+expect(exists == false and type(err) == "string", "timed-out request did not fail cleanly")
+expect(sends == 4, "timed-out request did not send exactly one packet")
+connected = onlineClient:status()
+expect(not connected, "client remained online after a request timeout")
+
+silent = false
+exists, err = onlineClient:exists("notes/test.txt")
+expect(exists == false and type(err) == "string", "offline client unexpectedly recovered")
+expect(sends == 4, "client retried after a request timeout")
+
+-- The filesystem driver must keep offline paths quiet and return safe
+-- filesystem values instead of printing transport errors.
+local originalPrintError = printError
+local printErrors = {}
+printError = function(message)
+  printErrors[#printErrors + 1] = tostring(message)
+end
+
+local loaded, RAIDFS = pcall(dofile, Paths.resolve("raidfs.lua"))
+expect(loaded and type(RAIDFS) == "table", "could not load raidfs.lua")
+local adapter = RAIDFS.wrap()
+exists, err = adapter.exists("/raid/notes/test.txt")
+expect(exists == false and err == nil, "offline fs.exists did not return a quiet fallback")
+local entries = adapter.list("/raid")
+expect(type(entries) == "table" and #entries == 0, "offline fs.list did not return an empty list")
+expect(#printErrors == 0, "offline filesystem operations printed an error")
+expect(sends == 4, "offline filesystem operations attempted another connection")
+
+printError = originalPrintError
 Paths.load = originalLoad
 rednet = originalRednet
 print("CC-RAID client event checks passed.")
