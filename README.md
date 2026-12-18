@@ -98,6 +98,34 @@ The client preserves unrelated CraftOS events while waiting for a Rednet reply. 
 
 `startup_delay` (default 3 seconds) pauses before the first connection check so the network and Master can finish starting. Set it to `0` to disable the delay. The delay preserves unrelated CraftOS and Radiance events. Filesystem metadata queries use `query_timeout` (default 2.5 seconds). `connect_timeout` (default 2.5 seconds) controls the single startup check. File reads and mutations use `request_timeout`.
 
+### Storage capacity and occupancy
+
+Each storage node reports the capacity and free space of its mounted data disks with its regular five-second announcement. The Master aggregates these cached values, so a client storage query does not start a slow status request to every node. A report expires after 15 seconds without an announcement. If any registered node is offline or cannot report valid disk statistics, `complete` and `available` are false; the returned totals then represent only nodes with fresh, valid statistics.
+
+The direct client API returns capacity, occupied space, free space and the occupancy percentage:
+
+```lua
+local Client = dofile("/usr/lib/ccraid/client.lua")
+local raid = Client.new()
+local stats, err = raid:storage()
+
+if stats and stats.available then
+  print("Capacity: " .. stats.capacity .. " bytes")
+  print("Used: " .. stats.used .. " bytes")
+  print("Free: " .. stats.free .. " bytes")
+  print("Usage: " .. string.format("%.1f%%", stats.used_percent))
+end
+```
+
+The same information is available from the filesystem hook manager without adding custom methods to CraftOS's global `fs` API:
+
+```lua
+local RAID = dofile("/usr/lib/ccraid/unfs.lua")
+local stats, err = RAID.storage()
+```
+
+The standard filesystem calls `fs.getCapacity("/raid")` and `fs.getFreeSpace("/raid")` continue to return total capacity and free bytes. `client:capacity()` also keeps its original first two return values and now additionally returns used bytes, occupancy percentage and the complete statistics table. All byte counts refer to the underlying mounted data disks, including any non-RAID files stored on those disks.
+
 ### Network API
 
 Other CC:Tweaked computers can also call `client.lua` directly. The protocol is Rednet-based and supports read, write, delete, list, stat, exists, isDir, mkdir, move, copy and capacity operations.
