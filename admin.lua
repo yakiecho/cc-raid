@@ -131,9 +131,10 @@ local ok, err = pcall(function()
     if #result.clients == 0 then print("No clients recorded yet.") return end
     for _, client in ipairs(result.clients) do
       print(string.format(
-        "#%d  %s%s  requests %d  last op %s  last seen %ds ago",
+        "#%d  %s%s%s  requests %d  last op %s  last seen %ds ago",
         client.id,
         client.online and "ACTIVE" or "INACTIVE",
+        client.allowed and "  ALLOWED" or "  DENIED",
         client.administrator and "  ADMIN" or "",
         client.requests or 0,
         client.last_operation or "unknown",
