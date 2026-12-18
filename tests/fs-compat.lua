@@ -112,7 +112,7 @@ local attributes = fs.attributes(file)
 expect(attributes.isDir == false, "file attributes report a directory")
 expect(attributes.size == 9, "file size is incorrect")
 expect(attributes.modification == attributes.modified, "attributes.modification alias is missing")
-expect(fs.getSize(file) == 11, "getSize returned the wrong size")
+expect(fs.getSize(file) == 9, "getSize returned the wrong size")
 expect(fs.getDrive(file) == "raid", "getDrive failed for a RAID file")
 expect(fs.isDriveRoot(file) == false, "a file was reported as a drive root")
 
