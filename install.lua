@@ -399,19 +399,34 @@ local function configureAfterInstall(hadConfig, radianceInstalled, radianceUnitI
 
   print("")
   print("Radiance was detected. The ccraid-client.service unit is installed.")
-  print("Enabling the service starts it now and enables it at Radiance startup.")
-  if askYesNo("Enable and start ccraid-client?", true) then
-    if not shell.run("systemctl", "daemon-reload") then
-      printError("Could not reload Radiance units. Run: systemctl daemon-reload")
-      return
+
+  if not shell.run("systemctl", "daemon-reload") then
+    printError("Could not reload Radiance units. Run: systemctl daemon-reload")
+    return
+  end
+
+  if serviceStopped then
+    print("The existing Client service was stopped while the package was updated.")
+    if askYesNo("Start ccraid-client again now?", true) then
+      if not shell.run("systemctl", "start", "ccraid-client") then
+        printError("Could not start the service. Run: systemctl start ccraid-client")
+        return
+      end
+      print("CC-RAID client service started. Its enable state was preserved.")
+    else
+      print("The service remains stopped. Its enable state was not changed.")
     end
-    if not shell.run("systemctl", "enable", "ccraid-client") then
-      printError("Could not enable the service. Run: systemctl enable ccraid-client")
-      return
+  elseif not hadServiceUnit then
+    print("Enabling the service starts it now and makes it start with Radiance.")
+    if askYesNo("Enable and start ccraid-client?", true) then
+      if not shell.run("systemctl", "enable", "ccraid-client") then
+        printError("Could not enable the service. Run: systemctl enable ccraid-client")
+        return
+      end
+      print("CC-RAID client service enabled.")
+    else
+      print("To enable it later, run: systemctl enable ccraid-client")
     end
-    print("CC-RAID client service enabled.")
-  else
-    print("To enable it later, run: systemctl enable ccraid-client")
   end
 end
 
