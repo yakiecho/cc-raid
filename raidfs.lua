@@ -564,7 +564,6 @@ function proxy.exists(path)
     if mountChild(path) then return true end
     return native.exists(path)
   end
-  if target == "" then return remoteExists(target) end
   return remoteExists(target)
 end
 
@@ -575,7 +574,6 @@ function proxy.isDir(path)
     if mountChild(path) then return true end
     return native.isDir(path)
   end
-  if target == "" then return remoteIsDir(target) end
   return remoteIsDir(target)
 end
 
