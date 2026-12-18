@@ -21,13 +21,11 @@ if type(Paths) ~= "table" then
 end
 if type(Paths) ~= "table" then fail("lib/path.lua not found") end
 
-local root = tostring(Paths.root() or ""):gsub("\\", "/"):gsub("^/+", ""):gsub("/+$", "")
-local vendorPattern = "/" .. (root ~= "" and (root .. "/") or "") .. "vendor/?.lua"
-local oldPath = package.path
-package.path = vendorPattern .. ";" .. oldPath
-local ok, Blake3 = pcall(require, "ccryptolib.blake3")
-package.path = oldPath
-if not ok then fail("cannot load vendored BLAKE3: " .. tostring(Blake3)) end
+local previousPackage = rawget(_G, "package")
+rawset(_G, "package", nil)
+local ok, Blake3 = pcall(dofile, Paths.resolve("vendor/ccryptolib/blake3.lua"))
+rawset(_G, "package", previousPackage)
+if not ok then fail("cannot load vendored BLAKE3 without package.path: " .. tostring(Blake3)) end
 
 local function toHex(value)
   local output = {}
@@ -50,6 +48,22 @@ local cfg = {
   protocol = protocol,
   security = { mode = "token", token = secret, window_ms = 60000 }
 }
+
+-- Regression check: packet authentication must work even when this Lua
+-- environment has no global package table and therefore no package.path.
+local savedPackage = rawget(_G, "package")
+rawset(_G, "package", nil)
+local loaderOk, loaderError = pcall(function()
+  local probe = { op = "loader-test", request_id = "ccraid-no-package-path" }
+  Common.signPacket(cfg, probe, protocol)
+  expect(type(probe.auth) == "string" and #probe.auth == 64,
+    "BLAKE3 did not produce an authentication tag")
+end)
+rawset(_G, "package", savedPackage)
+if not loaderOk then
+  fail("authentication requires package.path: " .. tostring(loaderError))
+end
+
 local requestId = table.concat({
   "auth-test", tostring(os.getComputerID()), tostring(os.epoch("utc")),
   tostring(math.random(1, 1000000))
