@@ -77,6 +77,7 @@ Run the compatibility smoke test on a client with the master and storage nodes o
 
 ```sh
 lua /usr/lib/ccraid/tests/fs-compat.lua
+lua /usr/lib/ccraid/tests/client-events.lua
 ```
 
 The test exercises the mount listing, `open` modes, text and binary writes, `seek`, `attributes`, `find`, `complete`, nested `copy` and `move`, missing-path queries, and copies between local storage and RAID. It creates and removes temporary test files.
