@@ -62,21 +62,6 @@ local function computerId(value)
   return id
 end
 
-local Client = Paths.load("client.lua")
-local raid = Client.new()
-local connected, connectionError = raid:status()
-if not connected then
-  error("Master unavailable: " .. tostring(connectionError), 0)
-end
-
-local function callAdmin(action, fields)
-  local response, err = raid:admin(action, fields)
-  if not response then
-    error(tostring(err or "administration request failed"), 0)
-  end
-  return response
-end
-
 local function bytes(value)
   value = tonumber(value) or 0
   local units = { "B", "KiB", "MiB", "GiB", "TiB" }
@@ -92,7 +77,24 @@ local ok, err = pcall(function()
   if command == "help" or command == "--help" then
     usage()
     return
-  elseif command == "status" then
+  end
+
+  local Client = Paths.load("client.lua")
+  local raid = Client.new()
+  local connected, connectionError = raid:status()
+  if not connected then
+    error("Master unavailable: " .. tostring(connectionError), 0)
+  end
+
+  local function callAdmin(action, fields)
+    local response, requestError = raid:admin(action, fields)
+    if not response then
+      error(tostring(requestError or "administration request failed"), 0)
+    end
+    return response
+  end
+
+  if command == "status" then
     local result = callAdmin("status")
     local s = result.storage or {}
     print("Master: " .. tostring(result.master_id))
