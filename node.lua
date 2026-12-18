@@ -35,14 +35,15 @@ local function getMounts()
         local dataOk, hasData = pcall(drive.hasData)
         if presentOk and present and dataOk and hasData then
           local pathOk, path = pcall(drive.getMountPath)
-          if pathOk and type(path) == "string" and fs.exists(path) and fs.isDir(path) then
-            local idOk, diskId = pcall(drive.getDiskID)
-            mounts[#mounts + 1] = {
-              name = name,
-              path = path,
-              id = idOk and diskId or nil
-            }
-          end
+          local idOk, diskId = pcall(drive.getDiskID)
+          -- Keep a present data disk in the report even when its mount path
+          -- cannot currently be accessed. diskStats will count it as failed
+          -- instead of silently omitting it from the array.
+          mounts[#mounts + 1] = {
+            name = name,
+            path = pathOk and type(path) == "string" and path or nil,
+            id = idOk and diskId or nil
+          }
         end
       end
     end
