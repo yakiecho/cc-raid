@@ -10,8 +10,8 @@ local function configPath()
   return "config.lua"
 end
 
-function M.loadConfig()
-  local ok, cfg = pcall(dofile, configPath())
+function M.loadConfig(path)
+  local ok, cfg = pcall(dofile, path or configPath())
   if not ok or type(cfg) ~= "table" then
     error("config.lua missing or invalid. Run setup.lua.", 0)
   end
