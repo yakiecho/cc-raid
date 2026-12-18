@@ -11,6 +11,7 @@ A networked RAID-0 file store for CC:Tweaked.
 - `unfs.lua`: installs hooks into the existing global `fs` table.
 - `ccraid-client-service.lua`: optional background entrypoint for Radiance service managers.
 - `lib/path.lua`: resolves package files independently of the current working directory.
+- `lib/storage.lua`: validates node reports and aggregates RAID capacity and availability.
 - `raid-shell.lua`: legacy compatibility entrypoint; installs the driver without managing a shell.
 - `setup.lua`: interactive configuration generator.
 
