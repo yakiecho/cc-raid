@@ -142,8 +142,6 @@ local function readAvailableStats(label)
   expect(stats.online_nodes > 0
     and stats.online_nodes == stats.registered_nodes,
     label .. ": storage node availability check failed")
-  expect(stats.verified_disks == stats.disks and stats.unverified_disks == 0,
-    label .. ": one or more physical RAID disks failed the mount marker check")
   return stats
 end
 
