@@ -116,13 +116,23 @@ function M.install(options)
   end
 
   local loaded, RAIDFS = pcall(Paths.load, "raidfs.lua")
-  if not loaded then return M end
+  if not loaded then
+    local message = "CC-RAID: filesystem driver could not be loaded: " .. tostring(RAIDFS)
+    if type(printError) == "function" then printError(message) else print(message) end
+    return M
+  end
   if type(RAIDFS) ~= "table" or type(RAIDFS.wrap) ~= "function" then
+    local message = "CC-RAID: filesystem driver has an invalid interface."
+    if type(printError) == "function" then printError(message) else print(message) end
     return M
   end
 
   local created, instance = pcall(RAIDFS.wrap)
-  if not created then return M end
+  if not created then
+    local message = "CC-RAID: filesystem mount failed: " .. tostring(instance)
+    if type(printError) == "function" then printError(message) else print(message) end
+    return M
+  end
   adapter = instance
 
   -- Patch the existing API table in place. Programs holding fs references see the hook.
