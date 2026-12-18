@@ -393,7 +393,22 @@ function proxy.combine(path, ...)
     end
   end
 
-  return native.combine(path, ...)
+  local combined = native.combine(path, ...)
+  if STRICT then
+    local normalized = combined:gsub("^/+", "")
+    local isRaidPath = normalized == PREFIX_REL
+      or normalized:sub(1, #PREFIX_REL + 1) == PREFIX_REL .. "/"
+    if isRaidPath then
+      for _, value in ipairs(args) do
+        for segment in value:gmatch("[^/\\]+") do
+          if segment == "." or segment == ".." then
+            error("dot segments are disabled in strict RAID mode", 3)
+          end
+        end
+      end
+    end
+  end
+  return combined
 end
 
 local function makeRemoteParents(path)
