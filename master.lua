@@ -263,9 +263,6 @@ local function handle(sender, packet)
     if not dest or dest == "" or path == "" or path == dest or pathExists(dest) then return { ok = false, error = "invalid or existing destination" } end
     if dest:sub(1,#path+1)==path.."/" then return { ok = false, error = "cannot move directory into itself" } end
     if not pathExists(path) then return { ok = false, error = "source not found" } end
-    if dest:sub(1, #path + 1) == path .. "/" then
-      return { ok = false, error = "cannot copy a directory into itself" }
-    end
     local parentOk, parentErr = ensureParents(dest)
     if not parentOk then return { ok = false, error = parentErr } end
     if metadata.files[path] then metadata.files[dest]=metadata.files[path]; metadata.files[path]=nil
@@ -283,6 +280,9 @@ local function handle(sender, packet)
     local dest = Common.safePath(packet.dest)
     if not dest or dest == "" or path == "" or pathExists(dest) then return { ok = false, error = "invalid or existing destination" } end
     if not pathExists(path) then return { ok = false, error = "source not found" } end
+    if dest:sub(1, #path + 1) == path .. "/" then
+      return { ok = false, error = "cannot copy a directory into itself" }
+    end
     local parentOk, parentErr = ensureParents(dest)
     if not parentOk then return { ok = false, error = parentErr } end
     if metadata.files[path] then
