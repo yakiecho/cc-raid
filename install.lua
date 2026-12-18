@@ -371,7 +371,8 @@ local function loadInstalledConfig()
   return nil
 end
 
-local function configureAfterInstall(hadConfig, radianceInstalled, radianceUnitInstalled)
+local function configureAfterInstall(hadConfig, radianceInstalled, radianceUnitInstalled,
+  hadServiceUnit, serviceStopped)
   term.setBackgroundColor(colors.black)
   term.setTextColor(colors.white)
   term.clear()
@@ -420,10 +421,23 @@ local function install()
   ensureDirectory(STAGING_DIR)
 
   local hadConfig = backupConfig()
+  local radianceBefore = isRadianceInstalled()
+  local hadServiceUnit = radianceBefore and fs.exists(SERVICE_FILE)
   local source = useGithub and "github" or "jsdelivr"
   local sourceRef = downloadRepositoryFiles(source)
 
   migrateConfig()
+
+  local serviceStopped = false
+  if hadServiceUnit then
+    drawProgress("STOPPING RADIANCE SERVICE", "Stopping ccraid-client before replacing its files",
+      #files, #files)
+    if not shell.run("systemctl", "stop", "ccraid-client") then
+      error("Could not stop ccraid-client. Stop the service manually and run the installer again.", 0)
+    end
+    serviceStopped = true
+  end
+
   drawProgress("ACTIVATING", "Replacing the package without touching other startup files",
     #files, #files)
   swapInstallation()
@@ -450,7 +464,8 @@ local function install()
       or "Installed into /usr/lib/ccraid."
   )
 
-  configureAfterInstall(hadConfig, radianceInstalled, radianceUnitInstalled)
+  configureAfterInstall(hadConfig, radianceInstalled, radianceUnitInstalled,
+    hadServiceUnit, serviceStopped)
   if radianceUnitError then
     print("Radiance unit error: " .. radianceUnitError)
     print("The package is installed. Restore the service unit manually if needed.")
