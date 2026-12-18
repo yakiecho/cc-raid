@@ -102,6 +102,7 @@ local function discoverNode(sender, packet)
     local node = {
       id = sender,
       disks = tonumber(response.disks) or 0,
+      verified_disks = tonumber(response.verified_disks) or 0,
       capacity = tonumber(response.capacity) or 0,
       free = tonumber(response.free) or 0,
       stats_complete = response.stats_complete == true,
@@ -110,6 +111,7 @@ local function discoverNode(sender, packet)
 
     local changed = not previous
       or previous.disks ~= node.disks
+      or previous.verified_disks ~= node.verified_disks
       or previous.capacity ~= node.capacity
       or previous.free ~= node.free
       or previous.stats_complete ~= node.stats_complete
