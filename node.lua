@@ -51,13 +51,30 @@ local function authorized(sender, packet)
   return security.mode == "off" or security.mode == "token"
 end
 
+local function validSpace(value)
+  return type(value) == "number"
+    and value >= 0
+    and value == value
+    and value < math.huge
+end
+
 local function diskStats()
   local capacity, free = 0, 0
+  local complete = true
+
   for _, mount in ipairs(getMounts()) do
-    capacity = capacity + (fs.getCapacity(mount.path) or 0)
-    free = free + (fs.getFreeSpace(mount.path) or 0)
+    local capacityOk, diskCapacity = pcall(fs.getCapacity, mount.path)
+    local freeOk, diskFree = pcall(fs.getFreeSpace, mount.path)
+
+    if capacityOk and freeOk and validSpace(diskCapacity) and validSpace(diskFree) then
+      capacity = capacity + diskCapacity
+      free = free + math.min(diskFree, diskCapacity)
+    else
+      complete = false
+    end
   end
-  return capacity, free
+
+  return capacity, free, complete
 end
 
 local mountSequence = 0
@@ -77,8 +94,16 @@ local function handle(packet)
   if type(packet) ~= "table" or type(packet.op) ~= "string" then return { ok = false, error = "bad packet" } end
   if packet.op == "hello" then
     local mounts = getMounts()
-    local capacity, free = diskStats()
-    return { ok = #mounts > 0, node_id = nodeId, disks = #mounts, capacity = capacity, free = free, computer_id = os.getComputerID() }
+    local capacity, free, statsComplete = diskStats()
+    return {
+      ok = #mounts > 0,
+      node_id = nodeId,
+      disks = #mounts,
+      capacity = capacity,
+      free = free,
+      stats_complete = statsComplete,
+      computer_id = os.getComputerID()
+    }
   elseif packet.op == "put" then
     if not validKey(packet.key) or type(packet.data) ~= "string" then return { ok = false, error = "invalid chunk" } end
     local mount = chooseMount()
@@ -115,8 +140,15 @@ local function handle(packet)
     end
     return { ok = true }
   elseif packet.op == "status" then
-    local capacity, free = diskStats()
-    return { ok = true, node_id = nodeId, disks = #getMounts(), capacity = capacity, free = free }
+    local capacity, free, statsComplete = diskStats()
+    return {
+      ok = true,
+      node_id = nodeId,
+      disks = #getMounts(),
+      capacity = capacity,
+      free = free,
+      stats_complete = statsComplete
+    }
   end
   return { ok = false, error = "unknown operation" }
 end
