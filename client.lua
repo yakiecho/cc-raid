@@ -168,19 +168,21 @@ function Client.new(options)
   end
   self._health = healthStates[healthKey]
 
-  -- Delay only before the first check in this Lua runtime. Existing
-  -- client instances reuse the shared health state without another delay.
+  -- Delay and initialize Rednet only for the first check in this Lua
+  -- runtime. Later Client objects reuse the shared state without reconnecting.
   if not self._health.checked then
     waitPreservingEvents(self.startupDelay)
+
+    local opened, openError = pcall(Common.openRednet)
+    self._rednetReady = opened
+    if not opened then self._rednetError = tostring(openError) end
+
+    -- Exactly one startup probe per Master/protocol in this Lua runtime.
+    -- If it fails, this client stays offline until it is restarted.
+    self:check()
+  else
+    self._rednetReady = self._health.online == true
   end
-
-  local opened, openError = pcall(Common.openRednet)
-  self._rednetReady = opened
-  if not opened then self._rednetError = tostring(openError) end
-
-  -- Exactly one startup probe per Master/protocol in this Lua runtime.
-  -- If it fails, this client stays offline until it is restarted.
-  self:check()
   return self
 end
 
