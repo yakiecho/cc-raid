@@ -371,7 +371,7 @@ local function loadInstalledConfig()
   return nil
 end
 
-local function configureAfterInstall(hadConfig, radianceInstalled)
+local function configureAfterInstall(hadConfig, radianceInstalled, radianceUnitInstalled)
   if not hadConfig then
     print("")
     print("CC-RAID has been installed. No config.lua existed before installation.")
@@ -386,7 +386,7 @@ local function configureAfterInstall(hadConfig, radianceInstalled)
     end
   end
 
-  if not radianceInstalled then return end
+  if not radianceInstalled or not radianceUnitInstalled then return end
 
   local config = loadInstalledConfig()
   if not config or config.role ~= "client" then return end
@@ -425,20 +425,33 @@ local function install()
   removePath(CONFIG_BACKUP)
 
   local radianceInstalled = isRadianceInstalled()
+  local radianceUnitInstalled = false
+  local radianceUnitError = nil
   if radianceInstalled then
     drawProgress("RADIANCE INTEGRATION", "Installing ccraid-client.service",
       #files, #files)
-    installRadianceUnit()
+    local unitOk, unitResult = pcall(installRadianceUnit)
+    if unitOk then
+      radianceUnitInstalled = unitResult == true
+    else
+      radianceUnitError = tostring(unitResult)
+      printError("CC-RAID was installed, but the Radiance unit could not be registered: "
+        .. radianceUnitError)
+    end
   end
 
   drawProgress("INSTALLATION COMPLETE",
     source .. " / " .. sourceRef:sub(1, 7),
     #files, #files,
-    radianceInstalled and "Installed into /usr/lib/ccraid; Radiance unit registered."
+    radianceUnitInstalled and "Installed; Radiance service unit registered."
       or "Installed into /usr/lib/ccraid."
   )
 
-  configureAfterInstall(hadConfig, radianceInstalled)
+  configureAfterInstall(hadConfig, radianceInstalled, radianceUnitInstalled)
+  if radianceUnitError then
+    print("Radiance unit error: " .. radianceUnitError)
+    print("The package is installed. Restore the service unit manually if needed.")
+  end
   print("")
   print("CC-RAID installation finished. No reboot is required.")
 end
