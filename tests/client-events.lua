@@ -30,6 +30,7 @@ local cfg = {
   request_timeout = 1,
   query_timeout = 0.1,
   connect_timeout = 0.1,
+  startup_delay = 0,
   security = { mode = "off" }
 }
 
@@ -79,6 +80,9 @@ local client = Client.new()
 expect(sends == 1, "client did not perform exactly one startup probe")
 local connected = client:status()
 expect(not connected, "offline Master was reported as connected")
+expect(client.startupDelay == 0, "configured zero startup delay was ignored")
+client:check()
+expect(sends == 1, "manual check repeated the failed startup probe")
 
 local event, value = os.pullEventRaw()
 expect(event == "char" and value == "x", "startup check consumed keyboard input")
@@ -140,6 +144,14 @@ exists, err = adapter.exists("/raid/notes/test.txt")
 expect(exists == false and err == nil, "offline fs.exists did not return a quiet fallback")
 local entries = adapter.list("/raid")
 expect(type(entries) == "table" and #entries == 0, "offline fs.list did not return an empty list")
+
+local handle, openError = adapter.open("/raid/missing.txt", "r")
+expect(handle == nil and openError == nil, "offline fs.open did not return a quiet fallback")
+expect(adapter.getSize("/raid/missing.txt") == 0, "offline fs.getSize did not return a quiet fallback")
+expect(adapter.getFreeSpace("/raid") == 0, "offline fs.getFreeSpace did not return a quiet fallback")
+expect(adapter.getCapacity("/raid") == 0, "offline fs.getCapacity did not return a quiet fallback")
+expect(adapter.delete("/raid/missing.txt") == false, "offline fs.delete did not return a quiet fallback")
+expect(adapter.makeDir("/raid/new-folder") == false, "offline fs.makeDir did not return a quiet fallback")
 expect(#printErrors == 0, "offline filesystem operations printed an error")
 expect(sends == 4, "offline filesystem operations attempted another connection")
 
