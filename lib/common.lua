@@ -98,6 +98,14 @@ local function encodeValue(value, seen, depth, isRoot)
     end
     return "d" .. string.format("%.17g", value) .. ";"
   elseif kind == "string" then
+    if #value > 1024 then
+      local digest = loadBlake3().digest(value, 32)
+      local hex = {}
+      for i = 1, #digest do
+        hex[i] = string.format("%02x", string.byte(digest, i))
+      end
+      return "h" .. tostring(#value) .. ":" .. table.concat(hex)
+    end
     return "s" .. tostring(#value) .. ":" .. value
   elseif kind ~= "table" then
     error("unsupported packet value: " .. kind, 0)

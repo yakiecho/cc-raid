@@ -94,6 +94,22 @@ for key, value in pairs(packet) do replay[key] = value end
 valid = Common.verifyPacket(cfg, os.getComputerID(), replay, protocol)
 expect(not valid, "duplicate request ID was accepted")
 
+-- Large payloads are pre-hashed while building the authenticated envelope.
+local largePacket = {
+  op = "write",
+  request_id = requestId .. ":large",
+  data = string.rep("x", 4096)
+}
+Common.signPacket(cfg, largePacket, protocol)
+local alteredLargePacket = {}
+for key, value in pairs(largePacket) do alteredLargePacket[key] = value end
+alteredLargePacket.data = alteredLargePacket.data:sub(1, 2048) .. "y"
+  .. alteredLargePacket.data:sub(2050)
+valid = Common.verifyPacket(cfg, os.getComputerID(), alteredLargePacket, protocol)
+expect(not valid, "modified large payload was accepted")
+valid = Common.verifyPacket(cfg, os.getComputerID(), largePacket, protocol)
+expect(valid, "valid large payload was rejected")
+
 local allowCfg = {
   protocol = protocol,
   security = {
