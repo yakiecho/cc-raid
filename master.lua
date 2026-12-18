@@ -400,23 +400,23 @@ local function handle(sender, packet)
 
         if lastSeen > 0 and now >= lastSeen
           and now - lastSeen <= NODE_STATS_TTL then
-        onlineNodes = onlineNodes + 1
-        disks = disks + (tonumber(node.disks) or 0)
+          onlineNodes = onlineNodes + 1
+          disks = disks + (tonumber(node.disks) or 0)
 
-        if node.stats_complete == true then
-          local nodeCapacity = tonumber(node.capacity) or 0
-          local nodeFree = tonumber(node.free) or 0
+          if node.stats_complete == true then
+            local nodeCapacity = tonumber(node.capacity) or 0
+            local nodeFree = tonumber(node.free) or 0
 
-          if nodeCapacity >= 0 and nodeFree >= 0
-            and nodeCapacity < math.huge and nodeFree < math.huge then
-            capacity = capacity + nodeCapacity
-            free = free + math.min(nodeFree, nodeCapacity)
+            if nodeCapacity >= 0 and nodeFree >= 0
+              and nodeCapacity < math.huge and nodeFree < math.huge then
+              capacity = capacity + nodeCapacity
+              free = free + math.min(nodeFree, nodeCapacity)
+            else
+              complete = false
+            end
           else
             complete = false
           end
-        else
-          complete = false
-        end
         end
       end
     end
