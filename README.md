@@ -28,9 +28,11 @@ All participants communicate through Rednet and the Master. Each computer needs 
 For an authenticated admin Client, add its computer ID to `security.admin_ids` on the Master. In `allowlist` mode it must also be in `security.allowed_ids`. Then run these commands on that Client:
 
 ```sh
+cd /usr/lib/ccraid
 admin.lua status
 admin.lua nodes
 admin.lua clients
+admin.lua access
 admin.lua node <storage-node-id>
 admin.lua backup
 ```
