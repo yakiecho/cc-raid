@@ -93,11 +93,11 @@ local function testAvailabilityAggregation()
       verified_disks = 0,
       capacity = 1000,
       free = 400,
-      stats_complete = false
+      stats_complete = true
     }
   }, now, 15000)
   expect(not incomplete.available,
-    "a node with invalid disk statistics was reported as available")
+    "a node with an unverified physical disk was reported as available")
   expect(incomplete.verified_disks == 0 and incomplete.unverified_disks == 1,
     "unverified disk totals are incorrect")
 
