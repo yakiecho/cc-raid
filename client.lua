@@ -11,6 +11,42 @@ local Common = Paths.load("lib/common.lua")
 local Client = {}
 Client.__index = Client
 
+local QUERY_OPERATIONS = {
+  list = true,
+  exists = true,
+  isDir = true,
+  stat = true,
+  capacity = true
+}
+
+local function positiveNumber(value, fallback)
+  value = tonumber(value)
+  if not value or value <= 0 then return fallback end
+  return value
+end
+
+local function markOffline(self, message)
+  self._health.online = false
+  self._health.retry_at = os.clock() + self.offlineRetryInterval
+  self._health.last_error = tostring(message or "master timeout")
+end
+
+local function markOnline(self)
+  self._health.online = true
+  self._health.retry_at = 0
+  self._health.last_error = nil
+end
+
+-- rednet.receive(protocol, timeout) internally waits for unfiltered events.
+-- That consumes keyboard, mouse, timer and terminal events while waiting.
+-- Pull events ourselves, keep unrelated ones, and put them back before return.
+local function replayEvents(events)
+  for i = 1, #events do
+    local event = events[i]
+    pcall(os.queueEvent, event[1], table.unpack(event, 2, event.n))
+  end
+end
+
 function Client.new(options)
   options = options or {}
   local cfg = Common.loadConfig()
@@ -18,9 +54,19 @@ function Client.new(options)
 
   local self = setmetatable({}, Client)
   self.master = tonumber(options.master_id or cfg.master_id)
-  self.timeout = tonumber(options.timeout or cfg.request_timeout) or 15
+  self.timeout = positiveNumber(options.timeout or cfg.request_timeout, 15)
+  self.queryTimeout = positiveNumber(options.query_timeout or cfg.query_timeout, 2.5)
+  self.connectTimeout = positiveNumber(
+    options.connect_timeout or cfg.connect_timeout,
+    self.queryTimeout
+  )
+  self.offlineRetryInterval = positiveNumber(
+    options.offline_retry_interval or cfg.offline_retry_interval,
+    5
+  )
   self.protocol = cfg.protocol or Common.PROTOCOL
   self.authConfig = cfg
+
   if options.token ~= nil then
     local security = {}
     for key, value in pairs(cfg.security or {}) do security[key] = value end
@@ -28,7 +74,12 @@ function Client.new(options)
     self.authConfig = { protocol = self.protocol, security = security }
   end
 
-  -- Share a receive lock between all CC-RAID client objects using this protocol.
+  if not self.master or self.master == 0 then
+    error("Set master_id in config.lua or pass master_id", 0)
+  end
+
+  -- Share request serialization and connection health between clients which
+  -- address the same Master. A disconnected Master is not probed on every key.
   local locks = rawget(rednet, "__ccraid_request_locks")
   if type(locks) ~= "table" then
     locks = {}
@@ -39,14 +90,25 @@ function Client.new(options)
   end
   self._lock = locks[self.protocol]
 
-  if not self.master or self.master == 0 then
-    error("Set master_id in config.lua or pass master_id", 0)
+  local healthStates = rawget(rednet, "__ccraid_health_states")
+  if type(healthStates) ~= "table" then
+    healthStates = {}
+    rawset(rednet, "__ccraid_health_states", healthStates)
   end
+  local healthKey = tostring(self.master) .. "\0" .. self.protocol
+  if type(healthStates[healthKey]) ~= "table" then
+    healthStates[healthKey] = {
+      online = nil,
+      retry_at = 0,
+      last_error = nil
+    }
+  end
+  self._health = healthStates[healthKey]
 
   return self
 end
 
-function Client:_request(op, args)
+function Client:_exchange(op, args, timeout)
   local packet = {}
   for key, value in pairs(args or {}) do packet[key] = value end
 
@@ -58,46 +120,115 @@ function Client:_request(op, args)
   }, "-")
 
   Common.signPacket(self.authConfig, packet, self.protocol)
-  rednet.send(self.master, packet, self.protocol)
 
-  local deadline = os.clock() + self.timeout
-  while os.clock() < deadline do
-    local remaining = math.max(0.1, deadline - os.clock())
-    local sender, response = rednet.receive(self.protocol .. "-reply", remaining)
-
-    if sender == self.master and type(response) == "table"
-      and response.request_id == packet.request_id then
-      if response.auth_rejected == true and response.ok == false then
-        return nil, response.error or "access denied"
-      end
-
-      local authenticated = Common.verifyPacket(
-        self.authConfig, sender, response, self.protocol
-      )
-      if authenticated then
-        if not response.ok then
-          return nil, response.error or "request failed"
-        end
-        return response
-      end
-
-      -- A reply with a bad authenticator may be forged or modified.
-      -- Ignore it and keep waiting for a valid reply or the request timeout.
-    end
+  local sent, sendResult = pcall(rednet.send, self.master, packet, self.protocol)
+  if not sent or not sendResult then
+    local message = sent and "Rednet send failed: modem is unavailable"
+      or ("Rednet send failed: " .. tostring(sendResult))
+    markOffline(self, message)
+    return nil, message
   end
 
-  return nil, "master timeout"
+  local deferred = {}
+  local timer
+  local replyProtocol = self.protocol .. "-reply"
+  local result = table.pack(pcall(function()
+    timer = os.startTimer(positiveNumber(timeout, self.timeout))
+
+    while true do
+      local event = table.pack((os.pullEventRaw or os.pullEvent)())
+      local eventName = event[1]
+
+      if eventName == "terminate" then
+        error("Terminated", 0)
+      elseif eventName == "timer" and event[2] == timer then
+        return nil, "master timeout", true, false
+      elseif eventName == "rednet_message" then
+        local sender, response, protocol = event[2], event[3], event[4]
+
+        if sender == self.master
+          and protocol == replyProtocol
+          and type(response) == "table"
+          and response.request_id == packet.request_id then
+
+          -- Master deliberately leaves this rejection unsigned because the
+          -- request did not pass authentication. It still proves the server
+          -- is reachable.
+          if response.auth_rejected == true and response.ok == false then
+            return nil, response.error or "access denied", false, true
+          end
+
+          local authenticated = Common.verifyPacket(
+            self.authConfig, sender, response, self.protocol
+          )
+          if authenticated then
+            if not response.ok then
+              return nil, response.error or "request failed", false, true
+            end
+            return response, nil, false, true
+          end
+
+          -- A matching reply with an invalid authenticator is discarded.
+          -- Keep waiting for a valid reply until this request's timer expires.
+        else
+          deferred[#deferred + 1] = event
+        end
+      else
+        deferred[#deferred + 1] = event
+      end
+    end
+  end))
+
+  if timer then pcall(os.cancelTimer, timer) end
+  replayEvents(deferred)
+
+  if not result[1] then
+    if result[2] == "Terminated" then error("Terminated", 0) end
+    return nil, tostring(result[2])
+  end
+
+  local response, err, timedOut, reachedMaster =
+    result[2], result[3], result[4], result[5]
+
+  if reachedMaster then
+    markOnline(self)
+  elseif timedOut then
+    markOffline(self, err)
+  end
+
+  return response, err
 end
 
-function Client:request(op, args)
-  -- A single rednet.receive channel is shared by all calls using this client.
-  -- Serialize requests so concurrent programs cannot consume each other's replies.
+function Client:_request(op, args, timeout)
+  local now = os.clock()
+  if self._health.online == false and now < (self._health.retry_at or 0) then
+    return nil, "master unavailable: " .. tostring(self._health.last_error or "connection lost")
+  end
+
+  -- A short hello request detects an absent Master before a filesystem
+  -- operation can stall the shell. It also checks recovery after the retry
+  -- interval, so reconnecting the cable restores access automatically.
+  if self._health.online ~= true then
+    local hello, probeError = self:_exchange("hello", {}, self.connectTimeout)
+    if not hello then return nil, probeError or "master unavailable" end
+  end
+
+  local requestTimeout = timeout
+  if requestTimeout == nil then
+    requestTimeout = QUERY_OPERATIONS[op] and self.queryTimeout or self.timeout
+  end
+  return self:_exchange(op, args, requestTimeout)
+end
+
+function Client:request(op, args, timeout)
+  -- rednet has one shared receive stream. Serialize requests so concurrent
+  -- Client objects cannot accept each other's replies.
   while self._lock.busy do
     os.pullEvent("ccraid_client_request_slot")
   end
 
   self._lock.busy = true
-  local result = table.pack(pcall(self._request, self, op, args))
+  local result = table.pack(pcall(self._request, self, op, args, timeout))
   self._lock.busy = false
   os.queueEvent("ccraid_client_request_slot")
 
@@ -124,19 +255,19 @@ function Client:delete(path)
 end
 
 function Client:list(path)
-  local response, err = self:request("list", { path = path or "" })
+  local response, err = self:request("list", { path = path or "" }, self.queryTimeout)
   if not response then return nil, err end
   return response.entries
 end
 
 function Client:exists(path)
-  local response, err = self:request("exists", { path = path })
+  local response, err = self:request("exists", { path = path }, self.queryTimeout)
   if not response then return false, err end
   return response.exists
 end
 
 function Client:isDir(path)
-  local response, err = self:request("isDir", { path = path })
+  local response, err = self:request("isDir", { path = path }, self.queryTimeout)
   if not response then return false, err end
   return response.is_dir
 end
@@ -154,13 +285,13 @@ function Client:copy(path, dest)
 end
 
 function Client:stat(path)
-  local response, err = self:request("stat", { path = path })
+  local response, err = self:request("stat", { path = path }, self.queryTimeout)
   if not response then return nil, err end
   return response.stat
 end
 
 function Client:capacity()
-  local response, err = self:request("capacity", {})
+  local response, err = self:request("capacity", {}, self.queryTimeout)
   if not response then return nil, err end
   return response.capacity, response.free
 end
