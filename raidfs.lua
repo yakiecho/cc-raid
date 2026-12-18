@@ -527,13 +527,13 @@ local function copyAcross(sourcePath, source, destPath, destination)
     local ok, err = pcall(copyLocalToRemote, sourcePath, destination)
     if not ok then
       pcall(client.delete, client, destination)
-      error(err, 3)
+      error(err, 0)
     end
   elseif destination == nil then
     local ok, err = pcall(copyRemoteToLocal, source, destPath)
     if not ok then
       if native.exists(destPath) then pcall(native.delete, destPath) end
-      error(err, 3)
+      error(err, 0)
     end
   end
 end
