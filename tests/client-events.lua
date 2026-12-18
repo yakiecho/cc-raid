@@ -91,6 +91,11 @@ rednet = {
           verified_disks = 4,
           unverified_disks = 0
         }
+      elseif packet.op == "admin_access" then
+        response.security_mode = "allowlist"
+        response.allowed_clients = { 31, 32 }
+        response.allowed_nodes = { 11 }
+        response.administrators = { 31 }
       end
       os.queueEvent("rednet_message", master, response, protocol .. "-reply")
     end
@@ -180,19 +185,29 @@ expect(unsupportedAdmin == nil and type(unsupportedError) == "string",
   "unsupported administration command was not rejected")
 expect(sends == 6, "unsupported administration command sent a Rednet packet")
 
+local access, accessError = onlineClient:admin("access")
+expect(access ~= nil and accessError == nil,
+  "administration access-list request failed: " .. tostring(accessError))
+expect(access.security_mode == "allowlist"
+  and access.allowed_clients[1] == 31
+  and access.allowed_nodes[1] == 11
+  and access.administrators[1] == 31,
+  "administration access-list response is incorrect")
+expect(sends == 7, "access-list request did not use exactly one Rednet packet")
+
 -- A client which was online also becomes permanently offline after one
 -- unanswered operation. Reconnecting must not produce another Rednet packet.
 silent = true
 exists, err = onlineClient:exists("notes/lost-master.txt")
 expect(exists == false and type(err) == "string", "timed-out request did not fail cleanly")
-expect(sends == 7, "timed-out request did not send exactly one packet")
+expect(sends == 8, "timed-out request did not send exactly one packet")
 connected = onlineClient:status()
 expect(not connected, "client remained online after a request timeout")
 
 silent = false
 exists, err = onlineClient:exists("notes/test.txt")
 expect(exists == false and type(err) == "string", "offline client unexpectedly recovered")
-expect(sends == 7, "client retried after a request timeout")
+expect(sends == 8, "client retried after a request timeout")
 
 -- The filesystem driver must keep offline paths quiet and return safe
 -- filesystem values instead of printing transport errors.
@@ -218,7 +233,7 @@ expect(adapter.getCapacity("/raid") == 0, "offline fs.getCapacity did not return
 expect(adapter.delete("/raid/missing.txt") == false, "offline fs.delete did not return a quiet fallback")
 expect(adapter.makeDir("/raid/new-folder") == false, "offline fs.makeDir did not return a quiet fallback")
 expect(#printErrors == 0, "offline filesystem operations printed an error")
-expect(sends == 7, "offline filesystem operations attempted another connection")
+expect(sends == 8, "offline filesystem operations attempted another connection")
 
 printError = originalPrintError
 Paths.load = originalLoad
