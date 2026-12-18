@@ -139,6 +139,28 @@ local function mountChild(path)
   return PREFIX_PARTS[#parts + 1]
 end
 
+local lastReportedError
+local lastReportedAt = -math.huge
+
+local function reportFilesystemError(operation, message)
+  message = tostring(message)
+  local now = os.clock()
+  local key = operation .. "\0" .. message
+
+  -- Completion and directory probing can repeat the same failing request
+  -- many times per second. Suppress only immediate duplicate messages.
+  if key == lastReportedError and now - lastReportedAt < 1 then return end
+  lastReportedError = key
+  lastReportedAt = now
+
+  local line = "CC-RAID " .. operation .. ": " .. message
+  if type(printError) == "function" then
+    printError(line)
+  else
+    print(line)
+  end
+end
+
 local function check(value, err, level)
   if not value then error(err or "RAID filesystem operation failed", 0) end
   return value
@@ -323,10 +345,23 @@ local function openRemote(path, mode)
 
     function handle.flush()
       ensureOpen()
-      if dirty then
-        check(client:write(path, data))
-        dirty = false
+      if not dirty then return true end
+
+      local result = table.pack(pcall(client.write, client, path, data))
+      if not result[1] then
+        local message = tostring(result[2])
+        reportFilesystemError("write " .. path, message)
+        return nil, message
       end
+
+      if not result[2] then
+        local message = tostring(result[3] or "remote write failed")
+        reportFilesystemError("write " .. path, message)
+        return nil, message
+      end
+
+      dirty = false
+      return true
     end
   end
 
@@ -362,8 +397,15 @@ local function openRemote(path, mode)
 
   function handle.close()
     ensureOpen()
-    if writable and dirty then handle.flush() end
+    if writable and dirty then
+      local flushed, flushError = handle.flush()
+      if not flushed then
+        closed = true
+        return nil, flushError
+      end
+    end
     closed = true
+    return true
   end
 
   return handle
@@ -893,28 +935,6 @@ end
 -- Convert filesystem operation failures into visible diagnostics rather
 -- than letting a remote access error escape through the CraftOS shell/BIOS.
 -- The filesystem remains mounted; the failed operation returns a safe value.
-local lastReportedError
-local lastReportedAt = -math.huge
-
-local function reportFilesystemError(operation, message)
-  message = tostring(message)
-  local now = os.clock()
-  local key = operation .. "\0" .. message
-
-  -- Completion and directory probing can repeat the same failing request
-  -- many times per second. Suppress only immediate duplicate messages.
-  if key == lastReportedError and now - lastReportedAt < 1 then return end
-  lastReportedError = key
-  lastReportedAt = now
-
-  local line = "CC-RAID " .. operation .. ": " .. message
-  if type(printError) == "function" then
-    printError(line)
-  else
-    print(line)
-  end
-end
-
 local function fallbackOpen(message)
   return nil, tostring(message)
 end
