@@ -35,12 +35,15 @@ end
 -- Wait for the shared Rednet receive lock without consuming keyboard,
 -- mouse, paste, timer or terminal events.
 local function withRequestLock(lock, callback)
+  lock.waiters = tonumber(lock.waiters) or 0
   while lock.busy do
+    lock.waiters = lock.waiters + 1
     local deferred = {}
     local acquired = false
     while not acquired do
       local event = table.pack((os.pullEventRaw or os.pullEvent)())
       if event[1] == "terminate" then
+        lock.waiters = math.max(0, lock.waiters - 1)
         replayEvents(deferred)
         error("Terminated", 0)
       elseif event[1] == "ccraid_client_request_slot" then
@@ -49,13 +52,14 @@ local function withRequestLock(lock, callback)
         deferred[#deferred + 1] = event
       end
     end
+    lock.waiters = math.max(0, lock.waiters - 1)
     replayEvents(deferred)
   end
 
   lock.busy = true
   local result = table.pack(pcall(callback))
   lock.busy = false
-  os.queueEvent("ccraid_client_request_slot")
+  if lock.waiters > 0 then os.queueEvent("ccraid_client_request_slot") end
 
   if not result[1] then
     if result[2] == "Terminated" then error("Terminated", 0) end
@@ -108,9 +112,10 @@ function Client.new(options)
     rawset(rednet, "__ccraid_request_locks", locks)
   end
   if type(locks[self.protocol]) ~= "table" then
-    locks[self.protocol] = { busy = false }
+    locks[self.protocol] = { busy = false, waiters = 0 }
   end
   self._lock = locks[self.protocol]
+  self._lock.waiters = tonumber(self._lock.waiters) or 0
 
   local healthStates = rawget(rednet, "__ccraid_health_states")
   if type(healthStates) ~= "table" then
