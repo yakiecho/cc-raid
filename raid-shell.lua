@@ -40,5 +40,6 @@ else
   print("CC-RAID filesystem hooks are disabled.")
 end
 
-local ok, err = os.run({}, "/rom/programs/shell.lua")
-if not ok and err then printError(err) end
+-- Do not start a second shell here. CraftOS launches its normal shell
+-- automatically after startup.lua returns. Starting shell.lua from inside
+-- startup creates a nested shell and prevents the normal boot flow.
