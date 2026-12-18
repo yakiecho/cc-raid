@@ -124,7 +124,7 @@ local RAID = dofile("/usr/lib/ccraid/unfs.lua")
 local stats, err = RAID.storage()
 ```
 
-The standard filesystem calls `fs.getCapacity("/raid")` and `fs.getFreeSpace("/raid")` continue to return total capacity and free bytes. `client:capacity()` also keeps its original first two return values and now additionally returns used bytes, occupancy percentage and the complete statistics table. All byte counts refer to the underlying mounted data disks, including any non-RAID files stored on those disks.
+The standard filesystem calls `fs.getCapacity("/raid")` and `fs.getFreeSpace("/raid")` continue to return total capacity and free bytes. `client:capacity()` also keeps its original first two return values and now additionally returns used bytes, occupancy percentage and the complete statistics table. It returns `nil, error` when the aggregate is incomplete, so legacy callers cannot mistake partial totals for the full array. All byte counts refer to the underlying mounted data disks, including any non-RAID files stored on those disks.
 
 ### Network API
 
