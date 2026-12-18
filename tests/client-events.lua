@@ -6,9 +6,30 @@ local function expect(condition, message)
   if not condition then fail(message) end
 end
 
-local Paths = dofile("lib/path.lua")
-Paths.setRoot(".")
-rawset(_G, "__ccraid_paths", Paths)
+local Paths = rawget(_G, "__ccraid_paths")
+if type(Paths) ~= "table" then
+  local candidates = {}
+  local running = shell and shell.getRunningProgram and shell.getRunningProgram()
+  if type(running) == "string" and running ~= "" then
+    local dir = fs.getDir(running)
+    candidates[#candidates + 1] = dir
+    candidates[#candidates + 1] = fs.getDir(dir)
+  end
+  candidates[#candidates + 1] = "/usr/lib/ccraid"
+  candidates[#candidates + 1] = "usr/lib/ccraid"
+  candidates[#candidates + 1] = ""
+
+  for _, root in ipairs(candidates) do
+    local path = root == "" and "lib/path.lua" or fs.combine(root, "lib/path.lua")
+    if fs.exists(path) then
+      Paths = dofile(path)
+      Paths.setRoot(root)
+      rawset(_G, "__ccraid_paths", Paths)
+      break
+    end
+  end
+end
+if type(Paths) ~= "table" then fail("lib/path.lua not found") end
 
 local originalLoad = Paths.load
 local originalRednet = rednet
@@ -48,7 +69,7 @@ rednet = {
   end
 }
 
-local ok, Client = pcall(dofile, "client.lua")
+local ok, Client = pcall(dofile, Paths.resolve("client.lua"))
 if not ok then
   Paths.load = originalLoad
   rednet = originalRednet
