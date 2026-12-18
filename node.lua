@@ -105,11 +105,16 @@ end
 local function authorized(sender, packet)
   local valid = Common.verifyPacket(cfg, sender, packet, Common.NODE_PROTOCOL)
   if not valid then return false end
+
   local security = cfg.security or { mode = "off" }
-  if security.mode == "allowlist" then
-    return tonumber(cfg.master_id) == sender
-  end
-  return security.mode == "off" or security.mode == "token"
+  if security.mode == "off" then return true end
+
+  -- In every authenticated mode, storage commands are accepted only from
+  -- the configured Master. Sharing the packet secret with a Client must not
+  -- let that Client send put/get/delete directly to a Storage Node.
+  return tonumber(cfg.master_id) ~= nil
+    and tonumber(cfg.master_id) > 0
+    and tonumber(cfg.master_id) == sender
 end
 
 local function validSpace(value)
