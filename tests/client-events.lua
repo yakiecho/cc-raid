@@ -117,10 +117,13 @@ expect(sends == 1, "client attempted automatic reconnection")
 -- A fresh Client runtime performs one new startup check and works when the
 -- Master is already online. Input received during that check is preserved.
 cfg.protocol = "ccraid-client-event-test-online"
+cfg.startup_delay = 0.2
 os.queueEvent("char", "y")
 local onlineClient = Client.new()
 connected = onlineClient:status()
 expect(connected, "startup check did not detect the online Master")
+expect(onlineClient.startupTimeout == 0.2,
+  "startup delay was not applied to the Master handshake window")
 expect(sends == 2, "online client did not perform exactly one startup probe")
 
 event, value = os.pullEventRaw()
