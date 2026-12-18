@@ -47,7 +47,7 @@ Replace `10` with the actual master computer ID. The API accepts string data and
 
 Configure a CC:Tweaked computer as role `client`, set its master computer ID and the same security settings as the master, then reboot it. `startup.lua` loads `unfs.lua` before starting the normal CraftOS shell. The hook modifies the existing global `fs` table in place.
 
-The default mountpoint is `/raid`. Set `filesystem.mountpoint` to change it. Set `filesystem.enabled = false` or `mode = "disabled"` to disable interception. `transparent` normalizes safe path segments and blocks traversal outside the mount. `strict` rejects all `.` and `..` segments in RAID paths.
+The default mountpoint is `/raid`. Set `filesystem.mountpoint` to change it. Set `filesystem.enabled = false` or `mode = "disabled"` to disable interception. In `transparent` mode, `fs.combine` follows native path normalization, so `cd ..` from the RAID root moves to its parent. Raw filesystem paths which cross the mount boundary are still rejected. `strict` rejects all `.` and `..` segments in RAID paths.
 
 Programs in the hooked environment use ordinary filesystem calls:
 

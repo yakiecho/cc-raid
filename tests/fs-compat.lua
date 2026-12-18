@@ -36,6 +36,28 @@ local firstMountPart = mountRelative:match("^[^/]+")
 local mountParent = mountRelative:match("^(.*)/[^/]+$")
 
 print("Testing CC-RAID filesystem at " .. mountpoint)
+
+-- fs.combine must follow native path semantics at the mount boundary.
+-- Leaving the RAID root with ".." is directory navigation; direct raw paths
+-- which cross the mount boundary must still be rejected.
+if config.filesystem.mode ~= "strict" then
+  local expectedMountParent = mountParent or ""
+  expect(fs.combine(mountRelative, "..") == expectedMountParent,
+    "fs.combine cannot resolve the parent of the RAID mount")
+  expect(fs.combine(mountRelative, "temporary", "..") == mountRelative,
+    "fs.combine mishandled traversal within the mount")
+
+  local rawTraversalOk = pcall(fs.exists, mountpoint .. "/../outside")
+  expect(not rawTraversalOk, "a raw path escaped the RAID mount")
+
+  local oldDirectory = shell.dir()
+  shell.setDir(mountpoint)
+  local cdOk = shell.run("cd", "..")
+  expect(cdOk ~= false, "cd .. failed at the RAID mount root")
+  expect(shell.dir() == fs.combine(expectedMountParent, ""),
+    "cd .. did not move to the parent of the RAID mount")
+  shell.setDir(oldDirectory)
+end
 if mountParent and mountParent ~= "" and config.filesystem.mode ~= "strict" then
   expect(fs.combine(mountParent, "temporary", "..") == mountParent,
     "fs.combine mishandled parent traversal before the mountpoint")

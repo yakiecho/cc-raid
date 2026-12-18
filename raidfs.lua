@@ -115,18 +115,11 @@ local function combineMountAlias(args, index, matched, remainder)
       if STRICT then error("dot segments are disabled in strict RAID mode", 3) end
     elseif segment == ".." then
       if STRICT then error("dot segments are disabled in strict RAID mode", 3) end
-      local atMountRoot = #parts == #PREFIX_PARTS
-      if atMountRoot then
-        for i = 1, #PREFIX_PARTS do
-          if parts[i] ~= PREFIX_PARTS[i] then
-            atMountRoot = false
-            break
-          end
-        end
-      end
-      if atMountRoot then error("path escapes RAID mount", 3) end
-      if #parts == 0 then error("path escapes computer root", 3) end
-      parts[#parts] = nil
+      -- fs.combine is a lexical normalizer. The mount root behaves like any
+      -- other directory here: ".." moves to its parent, including outside
+      -- the mountpoint. Direct filesystem calls still validate raw paths in
+      -- remote(), so this does not expose RAID paths beyond the mount.
+      if #parts > 0 then parts[#parts] = nil end
     else
       parts[#parts + 1] = segment
     end
