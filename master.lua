@@ -298,6 +298,9 @@ local function handleAdmin(sender, packet)
     for _, client in ipairs(sortedRecords(metadata.clients)) do
       local id = tonumber(client.id)
       local age = math.max(0, now - (tonumber(client.last_seen) or 0))
+      local clientAllowed = security.mode == "token"
+        or security.mode == "off"
+        or listContains(security.allowed_ids, id)
       result[#result + 1] = {
         id = id,
         first_seen = tonumber(client.first_seen) or 0,
@@ -306,7 +309,7 @@ local function handleAdmin(sender, packet)
         online = age <= CLIENT_ACTIVE_TTL,
         requests = tonumber(client.requests) or 0,
         last_operation = tostring(client.last_operation or "unknown"),
-        allowed = listContains(security.allowed_ids, id),
+        allowed = clientAllowed,
         administrator = listContains(security.admin_ids, id)
       }
     end
