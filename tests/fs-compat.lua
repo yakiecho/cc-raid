@@ -33,8 +33,13 @@ local mountpoint = (config.filesystem and config.filesystem.mountpoint) or "/rai
 mountpoint = mountpoint:gsub("\\", "/"):gsub("/+", "/"):gsub("/+$", "")
 local mountRelative = mountpoint:gsub("^/+", "")
 local firstMountPart = mountRelative:match("^[^/]+")
+local mountParent = mountRelative:match("^(.*)/[^/]+$")
 
 print("Testing CC-RAID filesystem at " .. mountpoint)
+if mountParent and mountParent ~= "" and config.filesystem.mode ~= "strict" then
+  expect(fs.combine(mountParent, "temporary", "..") == mountParent,
+    "fs.combine mishandled parent traversal before the mountpoint")
+end
 
 -- The virtual mount must be visible from the local root.
 expect(fs.exists(mountpoint), "mountpoint does not exist")
