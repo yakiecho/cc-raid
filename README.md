@@ -92,11 +92,11 @@ If the client cannot initialize the mount, for example because no modem is attac
 
 ### Offline client behavior
 
+The client checks the Master exactly once when the filesystem adapter starts. If there is no connection, it prints `RAID not found. Check connection.` and disables remote operations for the rest of that Lua runtime. Reconnecting the cable does not trigger another probe; restart the client computer to check again.
+
 The client preserves unrelated CraftOS events while waiting for a Rednet reply. Keyboard, paste, mouse and terminal events are returned to the event queue after the network request completes, rather than being consumed by the receive loop.
 
-Filesystem metadata queries use `query_timeout` (default 2.5 seconds). After a timeout, the client temporarily marks the Master offline and suppresses repeated probes for `offline_retry_interval` seconds (default 5). After that interval it sends a short `hello` probe. Reconnecting the network restores access automatically. File reads and mutations continue to use `request_timeout`.
-
-Set `connect_timeout` to control the initial and recovery probe timeout.
+Filesystem metadata queries use `query_timeout` (default 2.5 seconds). `connect_timeout` (default 2.5 seconds) controls the single startup check. File reads and mutations use `request_timeout`.
 
 ### Network API
 
