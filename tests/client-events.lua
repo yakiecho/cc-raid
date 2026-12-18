@@ -72,6 +72,25 @@ rednet = {
         response.disks = 4
         response.verified_disks = 4
         response.unverified_disks = 0
+      elseif packet.op == "admin_status" then
+        response.master_id = master
+        response.security_mode = "token"
+        response.known_nodes = 2
+        response.known_clients = 1
+        response.active_clients = 1
+        response.storage = {
+          available = true,
+          complete = true,
+          capacity = 4096,
+          free = 1024,
+          used = 3072,
+          used_percent = 75,
+          online_nodes = 2,
+          registered_nodes = 2,
+          disks = 4,
+          verified_disks = 4,
+          unverified_disks = 0
+        }
       end
       os.queueEvent("rednet_message", master, response, protocol .. "-reply")
     end
@@ -149,19 +168,31 @@ expect(capacity == 4096 and free == 1024, "capacity compatibility API returned i
 expect(used == 3072 and percent == 75 and details.used == 3072, "capacity API did not expose usage details")
 expect(sends == 5, "capacity compatibility API did not use exactly one request")
 
+local adminStatus, adminError = onlineClient:admin("status")
+expect(adminStatus ~= nil and adminError == nil,
+  "authenticated administration request failed: " .. tostring(adminError))
+expect(adminStatus.master_id == 20 and adminStatus.storage.verified_disks == 4,
+  "administration status response is incorrect")
+expect(sends == 6, "administration request did not use exactly one Rednet packet")
+
+local unsupportedAdmin, unsupportedError = onlineClient:admin("unsupported")
+expect(unsupportedAdmin == nil and type(unsupportedError) == "string",
+  "unsupported administration command was not rejected")
+expect(sends == 6, "unsupported administration command sent a Rednet packet")
+
 -- A client which was online also becomes permanently offline after one
 -- unanswered operation. Reconnecting must not produce another Rednet packet.
 silent = true
 exists, err = onlineClient:exists("notes/lost-master.txt")
 expect(exists == false and type(err) == "string", "timed-out request did not fail cleanly")
-expect(sends == 6, "timed-out request did not send exactly one packet")
+expect(sends == 7, "timed-out request did not send exactly one packet")
 connected = onlineClient:status()
 expect(not connected, "client remained online after a request timeout")
 
 silent = false
 exists, err = onlineClient:exists("notes/test.txt")
 expect(exists == false and type(err) == "string", "offline client unexpectedly recovered")
-expect(sends == 6, "client retried after a request timeout")
+expect(sends == 7, "client retried after a request timeout")
 
 -- The filesystem driver must keep offline paths quiet and return safe
 -- filesystem values instead of printing transport errors.
@@ -187,7 +218,7 @@ expect(adapter.getCapacity("/raid") == 0, "offline fs.getCapacity did not return
 expect(adapter.delete("/raid/missing.txt") == false, "offline fs.delete did not return a quiet fallback")
 expect(adapter.makeDir("/raid/new-folder") == false, "offline fs.makeDir did not return a quiet fallback")
 expect(#printErrors == 0, "offline filesystem operations printed an error")
-expect(sends == 6, "offline filesystem operations attempted another connection")
+expect(sends == 7, "offline filesystem operations attempted another connection")
 
 printError = originalPrintError
 Paths.load = originalLoad
