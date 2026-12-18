@@ -161,20 +161,26 @@ local function reportFilesystemError(operation, message)
   end
 end
 
+local REMOTE_ERROR_PREFIX = "\0CCRAID_REMOTE_ERROR\0"
+
+local function remoteFailure(message)
+  error(REMOTE_ERROR_PREFIX .. tostring(message or "RAID filesystem operation failed"), 0)
+end
+
 local function check(value, err, level)
-  if not value then error(err or "RAID filesystem operation failed", 0) end
+  if not value then remoteFailure(err) end
   return value
 end
 
 local function remoteExists(path)
   local exists, err = client:exists(path)
-  if err then error(err, 3) end
+  if err then remoteFailure(err) end
   return exists
 end
 
 local function remoteIsDir(path)
   local isDir, err = client:isDir(path)
-  if err then error(err, 3) end
+  if err then remoteFailure(err) end
   return isDir
 end
 
@@ -207,7 +213,7 @@ local function openRemote(path, mode)
   local exists = remoteExists(path)
   if exists then
     local stat, statErr = client:stat(path)
-    if not stat then return nil, statErr end
+    if not stat then remoteFailure(statErr or "cannot stat remote file") end
     if stat.type == "directory" then return nil, "is a directory" end
   elseif baseMode == "r" or baseMode == "r+" then
     return nil, "file not found"
@@ -223,7 +229,7 @@ local function openRemote(path, mode)
   local data = ""
   if exists and not truncate then
     local result, err = client:read(path)
-    if result == nil then return nil, err or "cannot read file" end
+    if result == nil then remoteFailure(err or "cannot read file") end
     data = result
   end
 
@@ -493,7 +499,7 @@ local function copyRemoteToLocal(source, destination)
     end
   else
     local data, err = client:read(source)
-    if data == nil then error(err or "cannot read RAID source: " .. source, 3) end
+    if data == nil then remoteFailure(err or "cannot read RAID source: " .. source) end
     makeLocalParents(destination)
     local output = native.open(destination, "wb")
     if not output then error("cannot write local destination: " .. destination, 3) end
@@ -728,7 +734,7 @@ function proxy.getFreeSpace(path)
   end
   local _, freeOrError = client:capacity()
   if type(freeOrError) ~= "number" then
-    error(freeOrError or "cannot determine RAID free space", 0)
+    remoteFailure(freeOrError or "cannot determine RAID free space")
   end
   return freeOrError
 end
@@ -745,7 +751,7 @@ function proxy.getCapacity(path)
   end
   local capacity, capacityError = client:capacity()
   if type(capacity) ~= "number" then
-    error(capacityError or "cannot determine RAID capacity", 0)
+    remoteFailure(capacityError or "cannot determine RAID capacity")
   end
   return capacity
 end
@@ -947,7 +953,6 @@ local fallbacks = {
   list = function() return {} end,
   exists = fallbackFalse,
   isDir = fallbackFalse,
-  combine = function(path, ...) return native.combine(path, ...) end,
   getSize = function() return 0 end,
   getFreeSpace = function() return 0 end,
   getCapacity = function() return 0 end,
@@ -975,13 +980,21 @@ for name, original in pairs(proxy) do
       local result = table.pack(pcall(originalFunction, ...))
       if not result[1] then
         local message = tostring(result[2])
+        if message:sub(1, #REMOTE_ERROR_PREFIX) ~= REMOTE_ERROR_PREFIX then
+          error(result[2], 0)
+        end
+        message = message:sub(#REMOTE_ERROR_PREFIX + 1)
         reportFilesystemError(methodName, message)
         return fallbackFunction(message, ...)
       end
 
       local first, second = result[2], result[3]
-      if (first == nil or first == false) and type(second) == "string" then
-        reportFilesystemError(methodName, second)
+      if (first == nil or first == false)
+        and type(second) == "string"
+        and second:sub(1, #REMOTE_ERROR_PREFIX) == REMOTE_ERROR_PREFIX then
+        local message = second:sub(#REMOTE_ERROR_PREFIX + 1)
+        reportFilesystemError(methodName, message)
+        return fallbackFunction(message, ...)
       end
 
       return table.unpack(result, 2, result.n)
