@@ -172,13 +172,21 @@ local function check(value, err, level)
   return value
 end
 
+local function checkRemoteRoot()
+  local entries, err = client:list("")
+  if not entries then remoteFailure(err or "master unavailable") end
+  return true
+end
+
 local function remoteExists(path)
+  if path == "" then return checkRemoteRoot() end
   local exists, err = client:exists(path)
   if err then remoteFailure(err) end
   return exists
 end
 
 local function remoteIsDir(path)
+  if path == "" then return checkRemoteRoot() end
   local isDir, err = client:isDir(path)
   if err then remoteFailure(err) end
   return isDir
@@ -556,7 +564,7 @@ function proxy.exists(path)
     if mountChild(path) then return true end
     return native.exists(path)
   end
-  if target == "" then return true end
+  if target == "" then return remoteExists(target) end
   return remoteExists(target)
 end
 
@@ -567,7 +575,7 @@ function proxy.isDir(path)
     if mountChild(path) then return true end
     return native.isDir(path)
   end
-  if target == "" then return true end
+  if target == "" then return remoteIsDir(target) end
   return remoteIsDir(target)
 end
 
