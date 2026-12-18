@@ -372,6 +372,11 @@ local function loadInstalledConfig()
 end
 
 local function configureAfterInstall(hadConfig, radianceInstalled, radianceUnitInstalled)
+  term.setBackgroundColor(colors.black)
+  term.setTextColor(colors.white)
+  term.clear()
+  term.setCursorPos(1, 1)
+
   if not hadConfig then
     print("")
     print("CC-RAID has been installed. No config.lua existed before installation.")
@@ -435,8 +440,6 @@ local function install()
       radianceUnitInstalled = unitResult == true
     else
       radianceUnitError = tostring(unitResult)
-      printError("CC-RAID was installed, but the Radiance unit could not be registered: "
-        .. radianceUnitError)
     end
   end
 
