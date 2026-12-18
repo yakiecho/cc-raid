@@ -38,6 +38,12 @@ local NODE_STATS_TTL = 15000
 for _, node in pairs(metadata.nodes) do
   if type(node) == "table" then node.last_seen = 0 end
 end
+for _, client in pairs(metadata.clients) do
+  if type(client) == "table" then
+    client.last_seen = 0
+    client.persisted_at = 0
+  end
+end
 
 local locks = Locks.new(cfg.lock_timeout or 0)
 local rpcLock = Locks.new(0)
