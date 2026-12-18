@@ -14,6 +14,8 @@ A networked RAID-0 file store for CC:Tweaked.
 - `lib/storage.lua`: validates node reports and aggregates RAID capacity and availability.
 - `raid-shell.lua`: legacy compatibility entrypoint; installs the driver without managing a shell.
 - `setup.lua`: interactive configuration generator.
+- `install.lua`: transactional installer and updater with GitHub/jsDelivr sources and optional Radiance service registration.
+- `radiance/ccraid-client.service`: Radiance Service Manager unit for the Client filesystem service.
 - `admin.lua`: authenticated administration CLI for nodes, clients, access lists and metadata backups.
 - `docs/NETWORK-SECURITY-ADMINISTRATION.md`: full network topology, installation, security and admin command guide.
 
