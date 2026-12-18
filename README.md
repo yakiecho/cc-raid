@@ -94,13 +94,13 @@ An authentication rejection is sent as an explicit `auth_rejected` reply. Replie
 
 ### Offline client behavior
 
-The client sends one startup probe to the Master. If no reply arrives, the client stays offline for the rest of that Lua runtime. It does not retry, poll or reconnect automatically, even after the modem or network becomes available. The filesystem hook remains a passive driver and returns safe fallback values without writing errors to the terminal. Restart the computer or client runtime to perform a new startup probe.
+The client sends one startup probe to the Master. If no reply arrives within the configured startup connection window, the client stays offline for the rest of that Lua runtime. It does not retry, poll or reconnect automatically, even after the modem or network becomes available. The filesystem hook remains a passive driver and returns safe fallback values without writing errors to the terminal. Restart the computer or client runtime to perform a new startup probe.
 
 If the client was online and a later request times out, it also switches to the offline state. No subsequent filesystem call sends another packet during that runtime.
 
 The client preserves unrelated CraftOS events while waiting for a Rednet reply. Keyboard, paste, mouse and terminal events are returned to the event queue after the network request completes, rather than being consumed by the receive loop.
 
-`startup_delay` (default 3 seconds) pauses before the first connection check so the network and Master can finish starting. Set it to `0` to disable the delay. The delay preserves unrelated CraftOS and Radiance events. Filesystem metadata queries use `query_timeout` (default 2.5 seconds). `connect_timeout` (default 2.5 seconds) controls the single startup check. File reads and mutations use `request_timeout`.
+`startup_delay` (default 3 seconds) sets the minimum response window for the single startup handshake. It is not a pre-start sleep: Rednet initializes immediately and the client waits for the Master reply during the handshake. `connect_timeout` (default 2.5 seconds) can increase that window; the larger value is used. Set `startup_delay` to `0` to rely on `connect_timeout` alone. Unrelated CraftOS and Radiance events are preserved while waiting. Filesystem metadata queries use `query_timeout` (default 2.5 seconds). File reads and mutations use `request_timeout`.
 
 ### Storage capacity and occupancy
 
