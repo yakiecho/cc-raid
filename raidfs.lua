@@ -945,18 +945,23 @@ local fallbacks = {
 
 for name, original in pairs(proxy) do
   if type(original) == "function" then
-    local fallback = fallbacks[name] or function() return nil end
-    proxy[name] = function(...)
-      local result = table.pack(pcall(original, ...))
+    -- Copy loop variables into per-iteration locals. Otherwise every wrapper
+    -- could capture the final method name/function in Lua's closure semantics.
+    local methodName = name
+    local originalFunction = original
+    local fallbackFunction = fallbacks[methodName] or function() return nil end
+
+    proxy[methodName] = function(...)
+      local result = table.pack(pcall(originalFunction, ...))
       if not result[1] then
         local message = tostring(result[2])
-        reportFilesystemError(name, message)
-        return fallback(message, ...)
+        reportFilesystemError(methodName, message)
+        return fallbackFunction(message, ...)
       end
 
       local first, second = result[2], result[3]
       if (first == nil or first == false) and type(second) == "string" then
-        reportFilesystemError(name, second)
+        reportFilesystemError(methodName, second)
       end
 
       return table.unpack(result, 2, result.n)
