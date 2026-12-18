@@ -134,7 +134,7 @@ function Client.new(options)
 
   local opened, openError = pcall(Common.openRednet)
   self._rednetReady = opened
-  self._rednetError = opened and nil or tostring(openError)
+  if not opened then self._rednetError = tostring(openError) end
 
   -- Exactly one startup probe per Master/protocol in this Lua runtime.
   -- If it fails, this client stays offline until it is restarted.
