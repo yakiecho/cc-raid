@@ -41,7 +41,7 @@ local function getMounts()
           -- instead of silently omitting it from the array.
           mounts[#mounts + 1] = {
             name = name,
-            path = pathOk and type(path) == "string" and path or nil,
+            path = pathOk and type(path) == "string" and path ~= "" and path or nil,
             id = idOk and diskId or nil
           }
         end
