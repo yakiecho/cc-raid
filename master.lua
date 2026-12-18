@@ -29,6 +29,7 @@ local META = ".ccraid/metadata.db"
 local metadata = Common.readTable(META, { files = {}, nodes = {} })
 metadata.files, metadata.nodes = metadata.files or {}, metadata.nodes or {}
 metadata.dirs = metadata.dirs or {}
+metadata.clients = metadata.clients or {}
 
 -- Storage nodes announce every five seconds. Cached capacity is considered
 -- current for three announcement intervals. Clear persisted timestamps on
@@ -46,6 +47,79 @@ local chunkSize = cfg.chunk_size or 16384
 
 local function save()
   Common.writeTable(META, metadata)
+end
+
+local function saveConfig()
+  local path = Paths.resolve("config.lua")
+  local parent = fs.getDir(path)
+  if parent ~= "" and not fs.exists(parent) then fs.makeDir(parent) end
+
+  local temp = path .. ".tmp"
+  local handle = fs.open(temp, "w")
+  if not handle then error("cannot write " .. temp, 0) end
+  handle.write("return " .. textutils.serialize(cfg) .. "\n")
+  handle.close()
+
+  if fs.exists(path) then fs.delete(path) end
+  fs.move(temp, path)
+end
+
+local function listContains(list, id)
+  for _, value in ipairs(type(list) == "table" and list or {}) do
+    if tonumber(value) == id then return true end
+  end
+  return false
+end
+
+local function updateIdList(list, id, enabled)
+  local result, found = {}, false
+  for _, value in ipairs(type(list) == "table" and list or {}) do
+    if tonumber(value) == id then
+      found = true
+    else
+      result[#result + 1] = value
+    end
+  end
+  if enabled and not found then result[#result + 1] = id end
+  return result
+end
+
+local function validComputerId(value)
+  local id = tonumber(value)
+  if not id or id < 1 or id % 1 ~= 0 or id > 65535 then return nil end
+  return id
+end
+
+local function isAdministrator(sender)
+  local security = cfg.security or {}
+  local mode = security.mode or "off"
+  return mode ~= "off" and listContains(security.admin_ids, sender)
+end
+
+local function recordClient(sender, operation)
+  local key = tostring(sender)
+  local now = os.epoch("utc")
+  local entry = metadata.clients[key]
+  local isNew = type(entry) ~= "table"
+
+  if isNew then
+    entry = {
+      id = sender,
+      first_seen = now,
+      requests = 0,
+      persisted_at = 0
+    }
+    metadata.clients[key] = entry
+  end
+
+  entry.last_seen = now
+  entry.last_operation = tostring(operation or "unknown")
+  entry.requests = (tonumber(entry.requests) or 0) + 1
+
+  if isNew or now - (tonumber(entry.persisted_at) or 0) >= 60000 then
+    entry.persisted_at = now
+    save()
+  end
 end
 
 local function nodeCall(nodeId, op, fields)
@@ -127,9 +201,180 @@ end
 
 local function activeNodes()
   local result = {}
-  for _, node in pairs(metadata.nodes) do result[#result + 1] = node.id end
+  for _, node in pairs(metadata.nodes) do
+    if type(node) == "table" and tonumber(node.id) then
+      result[#result + 1] = tonumber(node.id)
+    end
+  end
   table.sort(result)
   return result
+end
+
+local function sortedRecords(source)
+  local result = {}
+  for _, entry in pairs(source) do
+    if type(entry) == "table" then result[#result + 1] = entry end
+  end
+  table.sort(result, function(a, b)
+    return (tonumber(a.id) or 0) < (tonumber(b.id) or 0)
+  end)
+  return result
+end
+
+local CLIENT_ACTIVE_TTL = 120000
+
+local function handleAdmin(sender, packet)
+  local op = packet.op
+
+  if op == "admin_status" then
+    local stats = Storage.aggregate(metadata.nodes, os.epoch("utc"), NODE_STATS_TTL)
+    local nodes, onlineClients = 0, 0
+    local now = os.epoch("utc")
+    for _, node in pairs(metadata.nodes) do
+      if type(node) == "table" then nodes = nodes + 1 end
+    end
+    for _, client in pairs(metadata.clients) do
+      if type(client) == "table"
+        and now - (tonumber(client.last_seen) or 0) <= CLIENT_ACTIVE_TTL then
+        onlineClients = onlineClients + 1
+      end
+    end
+    return {
+      ok = true,
+      master_id = os.getComputerID(),
+      storage = stats,
+      known_nodes = nodes,
+      known_clients = #sortedRecords(metadata.clients),
+      active_clients = onlineClients,
+      security_mode = (cfg.security or {}).mode or "off"
+    }
+  elseif op == "admin_nodes" then
+    local result, now = {}, os.epoch("utc")
+    for _, node in ipairs(sortedRecords(metadata.nodes)) do
+      local age = math.max(0, now - (tonumber(node.last_seen) or 0))
+      result[#result + 1] = {
+        id = tonumber(node.id),
+        disks = tonumber(node.disks) or 0,
+        verified_disks = tonumber(node.verified_disks) or 0,
+        capacity = tonumber(node.capacity) or 0,
+        free = tonumber(node.free) or 0,
+        stats_complete = node.stats_complete == true,
+        last_seen = tonumber(node.last_seen) or 0,
+        age_ms = age,
+        online = age <= NODE_STATS_TTL
+      }
+    end
+    return { ok = true, nodes = result }
+  elseif op == "admin_clients" then
+    local result, now = {}, os.epoch("utc")
+    for _, client in ipairs(sortedRecords(metadata.clients)) do
+      local age = math.max(0, now - (tonumber(client.last_seen) or 0))
+      result[#result + 1] = {
+        id = tonumber(client.id),
+        first_seen = tonumber(client.first_seen) or 0,
+        last_seen = tonumber(client.last_seen) or 0,
+        age_ms = age,
+        online = age <= CLIENT_ACTIVE_TTL,
+        requests = tonumber(client.requests) or 0,
+        last_operation = tostring(client.last_operation or "unknown"),
+        administrator = listContains((cfg.security or {}).admin_ids, tonumber(client.id))
+      }
+    end
+    return { ok = true, clients = result }
+  elseif op == "admin_node_refresh" then
+    local nodeId = validComputerId(packet.node_id)
+    if not nodeId or not metadata.nodes[tostring(nodeId)] then
+      return { ok = false, error = "storage node is not registered" }
+    end
+    local response, err = nodeCall(nodeId, "status", {})
+    if not response then return { ok = false, error = err or "node status failed" } end
+
+    local node = {
+      id = nodeId,
+      disks = tonumber(response.disks) or 0,
+      verified_disks = tonumber(response.verified_disks) or 0,
+      capacity = tonumber(response.capacity) or 0,
+      free = tonumber(response.free) or 0,
+      stats_complete = response.stats_complete == true,
+      last_seen = os.epoch("utc")
+    }
+    metadata.nodes[tostring(nodeId)] = node
+    save()
+    return {
+      ok = true,
+      node = node,
+      verified = node.stats_complete and node.disks == node.verified_disks
+    }
+  elseif op == "admin_acl" then
+    local security = cfg.security or {}
+    local mode = security.mode or "off"
+    if mode == "off" then
+      return { ok = false, error = "administration requires token or allowlist security" }
+    end
+
+    local action = tostring(packet.action or "")
+    local targetId = validComputerId(packet.target_id)
+    if not targetId then return { ok = false, error = "target_id must be a valid computer ID" } end
+
+    if action == "client_allow" or action == "client_deny"
+      or action == "node_allow" or action == "node_deny" then
+      if mode ~= "allowlist" then
+        return { ok = false, error = "client/node allowlist commands require security.mode = allowlist" }
+      end
+    end
+
+    if action == "client_allow" then
+      security.allowed_ids = updateIdList(security.allowed_ids, targetId, true)
+    elseif action == "client_deny" then
+      if targetId == sender then
+        return { ok = false, error = "cannot deny the current administrator's own client ID" }
+      end
+      security.allowed_ids = updateIdList(security.allowed_ids, targetId, false)
+      security.admin_ids = updateIdList(security.admin_ids, targetId, false)
+    elseif action == "node_allow" then
+      security.allowed_node_ids = updateIdList(security.allowed_node_ids, targetId, true)
+      local known = metadata.nodes[tostring(targetId)]
+      if known then known.last_seen = 0 end
+    elseif action == "node_deny" then
+      security.allowed_node_ids = updateIdList(security.allowed_node_ids, targetId, false)
+      local known = metadata.nodes[tostring(targetId)]
+      if known then known.last_seen = 0 end
+    elseif action == "admin_grant" then
+      security.admin_ids = updateIdList(security.admin_ids, targetId, true)
+      if mode == "allowlist" then
+        security.allowed_ids = updateIdList(security.allowed_ids, targetId, true)
+      end
+    elseif action == "admin_revoke" then
+      local administrators = security.admin_ids or {}
+      local count = 0
+      for _, value in ipairs(administrators) do
+        if validComputerId(value) then count = count + 1 end
+      end
+      if listContains(administrators, targetId) and count <= 1 then
+        return { ok = false, error = "cannot revoke the last configured administrator" }
+      end
+      security.admin_ids = updateIdList(administrators, targetId, false)
+    else
+      return { ok = false, error = "unknown ACL action" }
+    end
+
+    saveConfig()
+    if action == "node_deny" then save() end
+    return {
+      ok = true,
+      action = action,
+      target_id = targetId,
+      message = "Access configuration saved."
+    }
+  elseif op == "admin_backup" then
+    local directory = ".ccraid/backups"
+    if not fs.exists(directory) then fs.makeDir(directory) end
+    local path = directory .. "/metadata-" .. tostring(os.epoch("utc")) .. ".db"
+    Common.writeTable(path, metadata)
+    return { ok = true, path = path }
+  end
+
+  return { ok = false, error = "unknown administration command" }
 end
 
 local function stripeWrite(data)
@@ -229,6 +474,16 @@ local function handle(sender, packet)
     return { ok = false, error = "access denied", auth_rejected = true }
   end
   local op = packet.op
+
+  if op:sub(1, 6) == "admin_" then
+    if not isAdministrator(sender) then
+      return { ok = false, error = "administrator privileges required" }
+    end
+    recordClient(sender, op)
+    return handleAdmin(sender, packet)
+  end
+
+  recordClient(sender, op)
   if op == "hello" then return { ok = true, master_id = os.getComputerID(), raid = "RAID0", nodes = #activeNodes() } end
   local path = packet.path == "" and "" or Common.safePath(packet.path)
   if op ~= "list" and op ~= "capacity" and not path then return { ok = false, error = "invalid path" } end
