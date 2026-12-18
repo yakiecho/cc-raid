@@ -225,7 +225,8 @@ local function activeNodes()
       and lastSeen > 0
       and now >= lastSeen
       and now - lastSeen <= NODE_STATS_TTL
-      and verified > 0 then
+      and verified > 0
+      and allowedNode(tonumber(node.id)) then
       result[#result + 1] = tonumber(node.id)
     end
   end
@@ -284,7 +285,7 @@ local function handleAdmin(sender, packet)
         stats_complete = node.stats_complete == true,
         last_seen = tonumber(node.last_seen) or 0,
         age_ms = age,
-        online = age <= NODE_STATS_TTL
+        online = age <= NODE_STATS_TTL and allowedNode(tonumber(node.id))
       }
     end
     return { ok = true, nodes = result }
@@ -308,6 +309,9 @@ local function handleAdmin(sender, packet)
     local nodeId = validComputerId(packet.node_id)
     if not nodeId or not metadata.nodes[tostring(nodeId)] then
       return { ok = false, error = "storage node is not registered" }
+    end
+    if not allowedNode(nodeId) then
+      return { ok = false, error = "storage node is denied by the Master allowlist" }
     end
     local response, err = nodeCall(nodeId, "status", {})
     if not response then return { ok = false, error = err or "node status failed" } end
