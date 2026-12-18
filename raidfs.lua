@@ -728,18 +728,21 @@ function proxy.attributes(path)
         size = 0,
         isReadOnly = false,
         created = 0,
-        modified = 0
+        modified = 0,
+        modification = 0
       }
     end
     return native.attributes(path)
   end
   local stat = getStat(target)
+  local modified = stat.updated or 0
   return {
     isDir = stat.type == "directory",
     size = stat.size or 0,
     isReadOnly = false,
-    created = stat.created or stat.updated or 0,
-    modified = stat.updated or 0
+    created = stat.created or modified,
+    modified = modified,
+    modification = modified
   }
 end
 
