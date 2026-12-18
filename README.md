@@ -96,7 +96,7 @@ If the client was online and a later request times out, it also switches to the 
 
 The client preserves unrelated CraftOS events while waiting for a Rednet reply. Keyboard, paste, mouse and terminal events are returned to the event queue after the network request completes, rather than being consumed by the receive loop.
 
-Filesystem metadata queries use `query_timeout` (default 2.5 seconds). `connect_timeout` (default 2.5 seconds) controls the single startup check. File reads and mutations use `request_timeout`.
+`startup_delay` (default 3 seconds) pauses before the first connection check so the network and Master can finish starting. Set it to `0` to disable the delay. The delay preserves unrelated CraftOS and Radiance events. Filesystem metadata queries use `query_timeout` (default 2.5 seconds). `connect_timeout` (default 2.5 seconds) controls the single startup check. File reads and mutations use `request_timeout`.
 
 ### Network API
 
