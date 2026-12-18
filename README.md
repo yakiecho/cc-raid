@@ -56,7 +56,7 @@ The default source is jsDelivr. To use GitHub raw downloads instead, start the i
 install.lua --github
 ```
 
-The installer reads the current GitHub commit and recursive file tree, then downloads all selected files from that exact commit. This prevents a single installation from mixing files from different revisions. It stages the package in `/usr/lib/ccraid.installing` and replaces `/usr/lib/ccraid` only after all downloads pass their size checks. Existing `config.lua` values are preserved; new defaults are added from `config.example.lua`. The installer does not overwrite the computer's root `startup.lua`.
+The installer reads the current GitHub commit and recursive file tree, then downloads all selected files from that exact commit. This prevents a single installation from mixing files from different revisions. It stages the package in `/usr/lib/ccraid.installing` and replaces `/usr/lib/ccraid` only after all downloads pass their size checks. Existing `config.lua` values are preserved; new defaults are added from `config.example.lua`. The installer does not overwrite the computer's root `startup.lua`. If a Radiance Client service already exists, the installer stops it before replacing the package and offers to start it again afterward without changing its enable state.
 
 On a fresh installation, the installer offers to run the interactive setup. Select the computer role:
 
