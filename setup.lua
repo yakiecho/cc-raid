@@ -44,17 +44,32 @@ local masterId = tonumber(ask("Master computer ID", "0")) or 0
 local chunkSize = tonumber(ask("Chunk size in bytes", "16384")) or 16384
 if chunkSize < 1024 or chunkSize > 32768 then error("Chunk size must be 1024..32768", 0) end
 
-local allowed, allowedNodes = {}, {}
-if mode == "allowlist" and role == "master" then
+local allowed, allowedNodes, admins = {}, {}, {}
+if role == "master" and mode == "allowlist" then
   print("Allowed CLIENT IDs, comma-separated.")
   for part in ask("Client IDs", ""):gmatch("[^,]+") do
     local id = tonumber(part:match("^%s*(.-)%s*$"))
-    if id then allowed[#allowed + 1] = id end
+    if id and id > 0 and id % 1 == 0 then allowed[#allowed + 1] = id end
   end
   print("Allowed STORAGE NODE IDs, comma-separated.")
   for part in ask("Node IDs", ""):gmatch("[^,]+") do
     local id = tonumber(part:match("^%s*(.-)%s*$"))
-    if id then allowedNodes[#allowedNodes + 1] = id end
+    if id and id > 0 and id % 1 == 0 then allowedNodes[#allowedNodes + 1] = id end
+  end
+end
+
+if role == "master" and mode ~= "off" then
+  print("Administrator CLIENT IDs, comma-separated.")
+  print("These IDs must belong to computers configured with role = client.")
+  for part in ask("Administrator IDs", ""):gmatch("[^,]+") do
+    local id = tonumber(part:match("^%s*(.-)%s*$"))
+    if id and id > 0 and id % 1 == 0 then
+      admins[#admins + 1] = id
+      if mode == "allowlist" then allowed[#allowed + 1] = id end
+    end
+  end
+  if #admins == 0 then
+    error("At least one administrator ID is required when Master security is enabled.", 0)
   end
 end
 
@@ -82,7 +97,8 @@ local config = {
     token = token,
     window_ms = 60000,
     allowed_ids = allowed,
-    allowed_node_ids = allowedNodes
+    allowed_node_ids = allowedNodes,
+    admin_ids = admins
   },
 }
 local h = fs.open(Paths.resolve("config.lua"), "w")
