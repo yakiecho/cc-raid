@@ -143,7 +143,6 @@ local ok, err = pcall(function()
   elseif command == "access" then
     local result = callAdmin("access")
     local function showList(label, values)
-      io and io.write or nil
       print(label .. ":")
       if #values == 0 then print("  (empty)") return end
       print("  " .. table.concat(values, ", "))
