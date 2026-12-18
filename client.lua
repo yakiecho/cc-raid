@@ -25,21 +25,6 @@ local function positiveNumber(value, fallback)
   return value
 end
 
-local function markOffline(self, message)
-  self._health.online = false
-  self._health.retry_at = os.clock() + self.offlineRetryInterval
-  self._health.last_error = tostring(message or "master timeout")
-end
-
-local function markOnline(self)
-  self._health.online = true
-  self._health.retry_at = 0
-  self._health.last_error = nil
-end
-
--- rednet.receive(protocol, timeout) internally waits for unfiltered events.
--- That consumes keyboard, mouse, timer and terminal events while waiting.
--- Pull events ourselves, keep unrelated ones, and put them back before return.
 local function replayEvents(events)
   for i = 1, #events do
     local event = events[i]
@@ -47,10 +32,53 @@ local function replayEvents(events)
   end
 end
 
+-- Wait for the shared Rednet receive lock without consuming keyboard,
+-- mouse, paste, timer or terminal events.
+local function withRequestLock(lock, callback)
+  while lock.busy do
+    local deferred = {}
+    local acquired = false
+    while not acquired do
+      local event = table.pack((os.pullEventRaw or os.pullEvent)())
+      if event[1] == "terminate" then
+        replayEvents(deferred)
+        error("Terminated", 0)
+      elseif event[1] == "ccraid_client_request_slot" then
+        acquired = true
+      else
+        deferred[#deferred + 1] = event
+      end
+    end
+    replayEvents(deferred)
+  end
+
+  lock.busy = true
+  local result = table.pack(pcall(callback))
+  lock.busy = false
+  os.queueEvent("ccraid_client_request_slot")
+
+  if not result[1] then
+    if result[2] == "Terminated" then error("Terminated", 0) end
+    return nil, tostring(result[2])
+  end
+  return table.unpack(result, 2, result.n)
+end
+
+local function markOffline(self, message)
+  self._health.online = false
+  self._health.checked = true
+  self._health.last_error = tostring(message or "master timeout")
+end
+
+local function markOnline(self)
+  self._health.online = true
+  self._health.checked = true
+  self._health.last_error = nil
+end
+
 function Client.new(options)
   options = options or {}
   local cfg = Common.loadConfig()
-  Common.openRednet()
 
   local self = setmetatable({}, Client)
   self.master = tonumber(options.master_id or cfg.master_id)
@@ -59,10 +87,6 @@ function Client.new(options)
   self.connectTimeout = positiveNumber(
     options.connect_timeout or cfg.connect_timeout,
     self.queryTimeout
-  )
-  self.offlineRetryInterval = positiveNumber(
-    options.offline_retry_interval or cfg.offline_retry_interval,
-    5
   )
   self.protocol = cfg.protocol or Common.PROTOCOL
   self.authConfig = cfg
@@ -78,8 +102,6 @@ function Client.new(options)
     error("Set master_id in config.lua or pass master_id", 0)
   end
 
-  -- Share request serialization and connection health between clients which
-  -- address the same Master. A disconnected Master is not probed on every key.
   local locks = rawget(rednet, "__ccraid_request_locks")
   if type(locks) ~= "table" then
     locks = {}
@@ -98,16 +120,26 @@ function Client.new(options)
   local healthKey = tostring(self.master) .. "\0" .. self.protocol
   if type(healthStates[healthKey]) ~= "table" then
     healthStates[healthKey] = {
-      online = nil,
-      retry_at = 0,
+      checked = false,
+      online = false,
       last_error = nil
     }
   end
   self._health = healthStates[healthKey]
 
+  local opened, openError = pcall(Common.openRednet)
+  self._rednetReady = opened
+  self._rednetError = opened and nil or tostring(openError)
+
+  -- Exactly one startup probe per Master/protocol in this Lua runtime.
+  -- If it fails, this client stays offline until it is restarted.
+  self:check()
   return self
 end
 
+-- Preserve every unrelated event while waiting for a matching Rednet reply.
+-- rednet.receive(protocol, timeout) uses an unfiltered event wait and can
+-- consume keyboard input while the Master is unavailable.
 function Client:_exchange(op, args, timeout)
   local packet = {}
   for key, value in pairs(args or {}) do packet[key] = value end
@@ -121,12 +153,15 @@ function Client:_exchange(op, args, timeout)
 
   Common.signPacket(self.authConfig, packet, self.protocol)
 
+  if not self._rednetReady then
+    return nil, self._rednetError or "No modem attached", false, false
+  end
+
   local sent, sendResult = pcall(rednet.send, self.master, packet, self.protocol)
   if not sent or not sendResult then
     local message = sent and "Rednet send failed: modem is unavailable"
       or ("Rednet send failed: " .. tostring(sendResult))
-    markOffline(self, message)
-    return nil, message
+    return nil, message, false, false
   end
 
   local deferred = {}
@@ -142,7 +177,7 @@ function Client:_exchange(op, args, timeout)
       if eventName == "terminate" then
         error("Terminated", 0)
       elseif eventName == "timer" and event[2] == timer then
-        return nil, "master timeout", true, false
+        return nil, "master timeout", false, true
       elseif eventName == "rednet_message" then
         local sender, response, protocol = event[2], event[3], event[4]
 
@@ -151,25 +186,22 @@ function Client:_exchange(op, args, timeout)
           and type(response) == "table"
           and response.request_id == packet.request_id then
 
-          -- Master deliberately leaves this rejection unsigned because the
-          -- request did not pass authentication. It still proves the server
-          -- is reachable.
           if response.auth_rejected == true and response.ok == false then
-            return nil, response.error or "access denied", false, true
+            return nil, response.error or "access denied", true, false
           end
 
-          local authenticated = Common.verifyPacket(
-            self.authConfig, sender, response, self.protocol
+          local verified, authenticated = pcall(
+            Common.verifyPacket, self.authConfig, sender, response, self.protocol
           )
-          if authenticated then
+          if verified and authenticated then
             if not response.ok then
-              return nil, response.error or "request failed", false, true
+              return nil, response.error or "request failed", true, false
             end
-            return response, nil, false, true
+            return response, nil, true, false
           end
 
-          -- A matching reply with an invalid authenticator is discarded.
-          -- Keep waiting for a valid reply until this request's timer expires.
+          -- Ignore a response with an invalid authenticator and keep waiting
+          -- for a valid reply or this request's own timeout.
         else
           deferred[#deferred + 1] = event
         end
@@ -184,60 +216,75 @@ function Client:_exchange(op, args, timeout)
 
   if not result[1] then
     if result[2] == "Terminated" then error("Terminated", 0) end
-    return nil, tostring(result[2])
+    return nil, tostring(result[2]), false, false
   end
 
-  local response, err, timedOut, reachedMaster =
-    result[2], result[3], result[4], result[5]
+  return result[2], result[3], result[4], result[5]
+end
 
-  if reachedMaster then
-    markOnline(self)
-  elseif timedOut then
-    markOffline(self, err)
+function Client:check()
+  if self._health.checked then
+    return self._health.online, self._health.last_error
   end
 
-  return response, err
+  return withRequestLock(self._lock, function()
+    if self._health.checked then
+      return self._health.online, self._health.last_error
+    end
+
+    if not self._rednetReady then
+      markOffline(self, self._rednetError or "No modem attached")
+      return false, self._health.last_error
+    end
+
+    local response, err, reachedMaster, timedOut =
+      self:_exchange("hello", {}, self.connectTimeout)
+
+    if response or reachedMaster then
+      markOnline(self)
+      return true
+    end
+
+    markOffline(self, err or (timedOut and "master timeout") or "connection failed")
+    return false, self._health.last_error
+  end)
+end
+
+function Client:status()
+  return self._health.online == true, self._health.last_error
 end
 
 function Client:_request(op, args, timeout)
-  local now = os.clock()
-  if self._health.online == false and now < (self._health.retry_at or 0) then
-    return nil, "master unavailable: " .. tostring(self._health.last_error or "connection lost")
+  if not self._health.checked then
+    return nil, "RAID startup check has not completed"
   end
-
-  -- A short hello request detects an absent Master before a filesystem
-  -- operation can stall the shell. It also checks recovery after the retry
-  -- interval, so reconnecting the cable restores access automatically.
-  if self._health.online ~= true then
-    local hello, probeError = self:_exchange("hello", {}, self.connectTimeout)
-    if not hello then return nil, probeError or "master unavailable" end
+  if not self._health.online then
+    return nil, "RAID not found. Check connection."
   end
 
   local requestTimeout = timeout
   if requestTimeout == nil then
     requestTimeout = QUERY_OPERATIONS[op] and self.queryTimeout or self.timeout
   end
-  return self:_exchange(op, args, requestTimeout)
+
+  local response, err, reachedMaster =
+    self:_exchange(op, args, requestTimeout)
+
+  if reachedMaster then
+    markOnline(self)
+  elseif not response then
+    -- Do not reconnect or probe again during this runtime. A restart is
+    -- required to perform the next and only startup connection check.
+    markOffline(self, err)
+  end
+
+  return response, err
 end
 
 function Client:request(op, args, timeout)
-  -- rednet has one shared receive stream. Serialize requests so concurrent
-  -- Client objects cannot accept each other's replies.
-  while self._lock.busy do
-    os.pullEvent("ccraid_client_request_slot")
-  end
-
-  self._lock.busy = true
-  local result = table.pack(pcall(self._request, self, op, args, timeout))
-  self._lock.busy = false
-  os.queueEvent("ccraid_client_request_slot")
-
-  if not result[1] then
-    if result[2] == "Terminated" then error("Terminated", 0) end
-    return nil, tostring(result[2])
-  end
-
-  return table.unpack(result, 2, result.n)
+  return withRequestLock(self._lock, function()
+    return self:_request(op, args, timeout)
+  end)
 end
 
 function Client:write(path, data)
