@@ -48,19 +48,16 @@ end
 local blake3
 local function loadBlake3()
   if blake3 then return blake3 end
-  if type(package) ~= "table" or type(package.path) ~= "string" then
-    error("BLAKE3 unavailable: Lua package.path is missing", 0)
+
+  -- Load the vendored module through CC-RAID's path resolver. Do not rely on
+  -- package.path: service and isolated Lua environments may omit package.
+  local paths = rawget(_G, "__ccraid_paths")
+  if type(paths) ~= "table" or type(paths.resolve) ~= "function" then
+    error("BLAKE3 unavailable: CC-RAID path resolver is not initialized", 0)
   end
 
-  local paths = rawget(_G, "__ccraid_paths")
-  local root = paths and paths.root and paths.root() or ""
-  root = tostring(root):gsub("\\", "/"):gsub("^/+", ""):gsub("/+$", "")
-  local prefix = "/" .. (root ~= "" and (root .. "/") or "") .. "vendor/?.lua"
-  local oldPath = package.path
-  package.path = prefix .. ";" .. oldPath
-
-  local ok, result = pcall(require, "ccryptolib.blake3")
-  package.path = oldPath
+  local modulePath = paths.resolve("vendor/ccryptolib/blake3.lua")
+  local ok, result = pcall(dofile, modulePath)
   if not ok or type(result) ~= "table"
     or type(result.deriveKey) ~= "function"
     or type(result.digestKeyed) ~= "function" then
