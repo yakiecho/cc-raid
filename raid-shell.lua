@@ -40,5 +40,5 @@ else
   print("CC-RAID filesystem hooks are disabled.")
 end
 
-local ok, err = os.run(_G, "/rom/programs/shell.lua")
+local ok, err = os.run({}, "/rom/programs/shell.lua")
 if not ok and err then printError(err) end
