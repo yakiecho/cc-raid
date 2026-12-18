@@ -59,6 +59,7 @@ end
 
 local original = {}
 local adapter
+local raidDriver
 local installed = false
 local originalShellResolve
 local wrappedShellResolve
@@ -134,6 +135,7 @@ function M.install(options)
     return M
   end
   adapter = instance
+  raidDriver = RAIDFS
 
   -- Patch the existing API table in place. Programs holding fs references see the hook.
   for _, name in ipairs(METHODS) do
@@ -186,6 +188,7 @@ function M.uninstall()
 
   original = {}
   adapter = nil
+  raidDriver = nil
   installed = false
   return true
 end
@@ -198,6 +201,15 @@ function M.status()
     mountpoint = config and config.mountpoint or "/raid",
     limitation = "Lua-level interception does not catch references saved before installation or isolated environments with another fs table."
   }
+end
+
+-- Return aggregate storage capacity and occupancy. This is a driver API,
+-- not an additional command or a modification to CraftOS's global fs table.
+function M.storage()
+  if type(raidDriver) ~= "table" or type(raidDriver.storage) ~= "function" then
+    return nil, "RAID filesystem driver is not installed"
+  end
+  return raidDriver.storage()
 end
 
 function M.native()
