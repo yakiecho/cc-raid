@@ -30,15 +30,75 @@ local function getMounts()
   for _, name in ipairs(peripheral.getNames()) do
     if peripheral.getType(name) == "drive" then
       local drive = peripheral.wrap(name)
-      if drive and drive.isDiskPresent() and drive.hasData() then
-        local path = drive.getMountPath()
-        if path and fs.exists(path) and fs.isDir(path) then
-          mounts[#mounts + 1] = { name = name, path = path, id = drive.getDiskID() }
+      if drive then
+        local presentOk, present = pcall(drive.isDiskPresent)
+        local dataOk, hasData = pcall(drive.hasData)
+        if presentOk and present and dataOk and hasData then
+          local pathOk, path = pcall(drive.getMountPath)
+          if pathOk and type(path) == "string" and fs.exists(path) and fs.isDir(path) then
+            local idOk, diskId = pcall(drive.getDiskID)
+            mounts[#mounts + 1] = {
+              name = name,
+              path = path,
+              id = idOk and diskId or nil
+            }
+          end
         end
       end
     end
   end
   return mounts
+end
+
+-- Every data disk receives a persistent, hidden marker in the node's private
+-- .ccraid directory. The marker is created on first mount and read back.
+-- A disk is counted as verified only when its marker and capacity are readable.
+local function verifyMount(mount)
+  local ok, result = pcall(function()
+    local dir = fs.combine(mount.path, ".ccraid")
+    local markerPath = fs.combine(dir, ".mount-check")
+    local identity = tostring(mount.id or mount.name)
+    local expected = table.concat({
+      "CC-RAID-MOUNT",
+      "1",
+      tostring(nodeId),
+      identity
+    }, "\n") .. "\n"
+
+    if not fs.exists(dir) then fs.makeDir(dir) end
+    if not fs.exists(dir) or not fs.isDir(dir) then
+      error("cannot access the private .ccraid directory", 0)
+    end
+
+    local current
+    if fs.exists(markerPath) then
+      local handle = fs.open(markerPath, "rb")
+      if handle then
+        current = handle.readAll()
+        handle.close()
+      end
+    end
+
+    -- Create or repair only CC-RAID's own marker. User files are untouched.
+    if current ~= expected then
+      local handle = fs.open(markerPath, "wb")
+      if not handle then error("disk is not writable", 0) end
+      handle.write(expected)
+      handle.close()
+    end
+
+    local handle = fs.open(markerPath, "rb")
+    if not handle then error("mount marker cannot be read back", 0) end
+    local actual = handle.readAll()
+    handle.close()
+    if actual ~= expected then
+      error("mount marker read-back does not match", 0)
+    end
+    return true
+  end)
+
+  if not ok then return false, tostring(result) end
+  return result == true
 end
 
 local function authorized(sender, packet)
@@ -59,31 +119,43 @@ local function validSpace(value)
 end
 
 local function diskStats()
+  local mounts = getMounts()
   local capacity, free = 0, 0
-  local complete = true
+  local verifiedDisks = 0
 
-  for _, mount in ipairs(getMounts()) do
+  for _, mount in ipairs(mounts) do
+    local markerOk = verifyMount(mount)
     local capacityOk, diskCapacity = pcall(fs.getCapacity, mount.path)
     local freeOk, diskFree = pcall(fs.getFreeSpace, mount.path)
+    local statsOk = capacityOk and freeOk
+      and validSpace(diskCapacity) and validSpace(diskFree)
 
-    if capacityOk and freeOk and validSpace(diskCapacity) and validSpace(diskFree) then
+    if statsOk then
       capacity = capacity + diskCapacity
       free = free + math.min(diskFree, diskCapacity)
-    else
-      complete = false
+    end
+
+    if markerOk and statsOk then
+      verifiedDisks = verifiedDisks + 1
     end
   end
 
-  return capacity, free, complete
+  local complete = #mounts > 0 and verifiedDisks == #mounts
+  return capacity, free, complete, #mounts, verifiedDisks
 end
 
 local mountSequence = 0
 local function chooseMount()
-  local mounts = getMounts()
-  if #mounts == 0 then return nil end
+  local available = {}
+  for _, mount in ipairs(getMounts()) do
+    if verifyMount(mount) then
+      available[#available + 1] = mount
+    end
+  end
+  if #available == 0 then return nil end
   mountSequence = mountSequence + 1
-  local index = ((mountSequence - 1) % #mounts) + 1
-  return mounts[index]
+  local index = ((mountSequence - 1) % #available) + 1
+  return available[index]
 end
 
 local function validKey(key)
@@ -93,12 +165,12 @@ end
 local function handle(packet)
   if type(packet) ~= "table" or type(packet.op) ~= "string" then return { ok = false, error = "bad packet" } end
   if packet.op == "hello" then
-    local mounts = getMounts()
-    local capacity, free, statsComplete = diskStats()
+    local capacity, free, statsComplete, disks, verifiedDisks = diskStats()
     return {
-      ok = #mounts > 0,
+      ok = disks > 0,
       node_id = nodeId,
-      disks = #mounts,
+      disks = disks,
+      verified_disks = verifiedDisks,
       capacity = capacity,
       free = free,
       stats_complete = statsComplete,
@@ -140,11 +212,12 @@ local function handle(packet)
     end
     return { ok = true }
   elseif packet.op == "status" then
-    local capacity, free, statsComplete = diskStats()
+    local capacity, free, statsComplete, disks, verifiedDisks = diskStats()
     return {
       ok = true,
       node_id = nodeId,
-      disks = #getMounts(),
+      disks = disks,
+      verified_disks = verifiedDisks,
       capacity = capacity,
       free = free,
       stats_complete = statsComplete
@@ -184,6 +257,11 @@ local function listen()
   end
 end
 
+local _, _, initialComplete, initialDisks, initialVerified = diskStats()
 print("CC-RAID storage node " .. tostring(nodeId))
-print("Mounted data disks: " .. tostring(#getMounts()))
+print("Mounted data disks: " .. tostring(initialDisks))
+print("Verified data disks: " .. tostring(initialVerified) .. "/" .. tostring(initialDisks))
+if not initialComplete then
+  print("Warning: one or more disks failed the CC-RAID mount check.")
+end
 parallel.waitForAll(announce, listen)
