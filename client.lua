@@ -67,16 +67,22 @@ function Client:_request(op, args)
 
     if sender == self.master and type(response) == "table"
       and response.request_id == packet.request_id then
-      local authenticated, authError = Common.verifyPacket(
+      if response.auth_rejected == true and response.ok == false then
+        return nil, response.error or "access denied"
+      end
+
+      local authenticated = Common.verifyPacket(
         self.authConfig, sender, response, self.protocol
       )
-      if not authenticated then
-        return nil, "master authentication failed: " .. tostring(authError)
+      if authenticated then
+        if not response.ok then
+          return nil, response.error or "request failed"
+        end
+        return response
       end
-      if not response.ok then
-        return nil, response.error or "request failed"
-      end
-      return response
+
+      -- A reply with a bad authenticator may be forged or modified.
+      -- Ignore it and keep waiting for a valid reply or the request timeout.
     end
   end
 
@@ -97,7 +103,7 @@ function Client:request(op, args)
 
   if not result[1] then
     if result[2] == "Terminated" then error("Terminated", 0) end
-    error(result[2], 2)
+    return nil, tostring(result[2])
   end
 
   return table.unpack(result, 2, result.n)
