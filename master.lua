@@ -418,6 +418,7 @@ local function handle(sender, packet)
       end
     end
 
+    if onlineNodes < registeredNodes then complete = false end
     free = math.min(free, capacity)
     local used = math.max(0, capacity - free)
     local usedPercent = capacity > 0 and (used / capacity) * 100 or 0
