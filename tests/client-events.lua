@@ -8,17 +8,7 @@ end
 
 local Paths = rawget(_G, "__ccraid_paths")
 if type(Paths) ~= "table" then
-  local candidates = {}
-  local running = shell and shell.getRunningProgram and shell.getRunningProgram()
-  if type(running) == "string" and running ~= "" then
-    local dir = fs.getDir(running)
-    candidates[#candidates + 1] = dir
-    candidates[#candidates + 1] = fs.getDir(dir)
-  end
-  candidates[#candidates + 1] = "/usr/lib/ccraid"
-  candidates[#candidates + 1] = "usr/lib/ccraid"
-  candidates[#candidates + 1] = ""
-
+  local candidates = { "/usr/lib/ccraid", "usr/lib/ccraid", "" }
   for _, root in ipairs(candidates) do
     local path = root == "" and "lib/path.lua" or fs.combine(root, "lib/path.lua")
     if fs.exists(path) then
@@ -36,18 +26,17 @@ local originalRednet = rednet
 
 local cfg = {
   master_id = 20,
-  protocol = "ccraid-client-event-test",
+  protocol = "ccraid-client-event-test-offline",
   request_timeout = 1,
   query_timeout = 0.1,
   connect_timeout = 0.1,
-  offline_retry_interval = 10,
   security = { mode = "off" }
 }
 
 local Common = {
   PROTOCOL = cfg.protocol,
   loadConfig = function() return cfg end,
-  openRednet = function() end,
+  openRednet = function() return true end,
   signPacket = function() return true end,
   verifyPacket = function() return true end
 }
@@ -58,11 +47,19 @@ Paths.load = function(path)
 end
 
 local silent = true
+local sends = 0
 rednet = {
   send = function(master, packet, protocol)
+    sends = sends + 1
     if not silent then
       local response = { ok = true, request_id = packet.request_id }
-      if packet.op == "exists" then response.exists = true end
+      if packet.op == "hello" then
+        response.master_id = master
+        response.raid = "RAID0"
+        response.nodes = 1
+      elseif packet.op == "exists" then
+        response.exists = true
+      end
       os.queueEvent("rednet_message", master, response, protocol .. "-reply")
     end
     return true
@@ -76,32 +73,43 @@ if not ok then
   fail("could not load client.lua: " .. tostring(Client))
 end
 
-local client = Client.new()
+-- The startup probe must preserve keyboard input even when the Master is down.
 os.queueEvent("char", "x")
-local exists, err = client:exists("notes/test.txt")
-expect(exists == false and type(err) == "string", "offline query did not fail cleanly")
+local client = Client.new()
+expect(sends == 1, "client did not perform exactly one startup probe")
+local connected = client:status()
+expect(not connected, "offline Master was reported as connected")
 
 local event, value = os.pullEventRaw()
-expect(event == "char" and value == "x", "keyboard char event was consumed by network wait")
+expect(event == "char" and value == "x", "startup check consumed keyboard input")
 
--- Requests during the offline cooldown must return immediately and must not
--- pull pending keyboard events out of the system queue.
-os.queueEvent("char", "y")
-local started = os.clock()
-client:exists("notes/test.txt")
-expect(os.clock() - started < 0.05, "offline circuit breaker waited for another timeout")
-event, value = os.pullEventRaw()
-expect(event == "char" and value == "y", "offline fast path consumed keyboard input")
+-- Repeated filesystem queries while offline must not send more packets.
+local exists, err = client:exists("notes/test.txt")
+expect(exists == false and type(err) == "string", "offline query did not fail cleanly")
+expect(sends == 1, "offline client sent another request")
 
--- Simulate reconnecting the cable. The next retry performs hello and the real
--- query, then returns the keyboard event to the caller.
-client._health.retry_at = 0
+-- Simulate reconnecting the cable. This runtime must stay offline and must
+-- not attempt a second hello or silently reconnect.
 silent = false
-os.queueEvent("char", "z")
 exists, err = client:exists("notes/test.txt")
-expect(exists == true and err == nil, "client did not recover after the Master returned")
+expect(exists == false and type(err) == "string", "offline client unexpectedly recovered")
+expect(sends == 1, "client attempted automatic reconnection")
+
+-- A fresh Client runtime performs one new startup check and works when the
+-- Master is already online. Input received during that check is preserved.
+cfg.protocol = "ccraid-client-event-test-online"
+os.queueEvent("char", "y")
+local onlineClient = Client.new()
+connected = onlineClient:status()
+expect(connected, "startup check did not detect the online Master")
+expect(sends == 2, "online client did not perform exactly one startup probe")
+
 event, value = os.pullEventRaw()
-expect(event == "char" and value == "z", "keyboard event was lost during reconnect")
+expect(event == "char" and value == "y", "online startup check consumed keyboard input")
+
+exists, err = onlineClient:exists("notes/test.txt")
+expect(exists == true and err == nil, "online client request failed")
+expect(sends == 3, "online query did not send exactly one request")
 
 Paths.load = originalLoad
 rednet = originalRednet
