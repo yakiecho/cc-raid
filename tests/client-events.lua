@@ -90,7 +90,8 @@ local client = Client.new()
 expect(sends == 1, "client did not perform exactly one startup probe")
 local connected = client:status()
 expect(not connected, "offline Master was reported as connected")
-expect(client.startupDelay == 0, "configured zero startup delay was ignored")
+expect(client.startupDelay == 0 and client.startupTimeout == 0.1,
+  "startup connection timeout configuration is incorrect")
 client:check()
 expect(sends == 1, "manual check repeated the failed startup probe")
 
