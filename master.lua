@@ -54,14 +54,29 @@ local function saveConfig()
   local parent = fs.getDir(path)
   if parent ~= "" and not fs.exists(parent) then fs.makeDir(parent) end
 
-  local temp = path .. ".tmp"
+  local temp, backup = path .. ".tmp", path .. ".bak"
   local handle = fs.open(temp, "w")
   if not handle then error("cannot write " .. temp, 0) end
-  handle.write("return " .. textutils.serialize(cfg) .. "\n")
-  handle.close()
+  local writeOk, writeError = pcall(function()
+    handle.write("return " .. textutils.serialize(cfg) .. "\n")
+    handle.close()
+  end)
+  if not writeOk then
+    pcall(handle.close)
+    if fs.exists(temp) then fs.delete(temp) end
+    error(writeError, 0)
+  end
 
-  if fs.exists(path) then fs.delete(path) end
-  fs.move(temp, path)
+  if fs.exists(backup) then fs.delete(backup) end
+  if fs.exists(path) then fs.move(path, backup) end
+
+  local moved, moveError = pcall(fs.move, temp, path)
+  if not moved then
+    if fs.exists(path) then fs.delete(path) end
+    if fs.exists(backup) then fs.move(backup, path) end
+    error("cannot install updated config.lua: " .. tostring(moveError), 0)
+  end
+  if fs.exists(backup) then fs.delete(backup) end
 end
 
 local function listContains(list, id)
@@ -315,6 +330,7 @@ local function handleAdmin(sender, packet)
     local action = tostring(packet.action or "")
     local targetId = validComputerId(packet.target_id)
     if not targetId then return { ok = false, error = "target_id must be a valid computer ID" } end
+    local oldSecurity = textutils.unserialize(textutils.serialize(security))
 
     if action == "client_allow" or action == "client_deny"
       or action == "node_allow" or action == "node_deny" then
@@ -358,8 +374,15 @@ local function handleAdmin(sender, packet)
       return { ok = false, error = "unknown ACL action" }
     end
 
-    saveConfig()
-    if action == "node_deny" then save() end
+    local configSaved, configError = pcall(saveConfig)
+    if not configSaved then
+      cfg.security = oldSecurity
+      return { ok = false, error = "could not save config.lua: " .. tostring(configError) }
+    end
+    if action == "node_deny" then
+      local known = metadata.nodes[tostring(targetId)]
+      if known then known.last_seen = 0; save() end
+    end
     return {
       ok = true,
       action = action,
