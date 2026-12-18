@@ -406,6 +406,24 @@ function Client:storage()
   }
 end
 
+local ADMIN_COMMANDS = {
+  status = true,
+  nodes = true,
+  clients = true,
+  node_refresh = true,
+  acl = true,
+  backup = true
+}
+
+function Client:admin(command, fields, timeout)
+  if not ADMIN_COMMANDS[command] then
+    return nil, "unsupported administration command"
+  end
+  local args = {}
+  for key, value in pairs(fields or {}) do args[key] = value end
+  return self:request("admin_" .. command, args, timeout)
+end
+
 -- Keep the original first two return values for existing callers.
 -- Additional values expose used bytes, occupancy percentage and full stats.
 function Client:capacity()
