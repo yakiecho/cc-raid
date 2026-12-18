@@ -15,7 +15,7 @@ function M.aggregate(nodes, now, ttl)
   ttl = tonumber(ttl) or 15000
 
   local capacity, free = 0, 0
-  local onlineNodes, registeredNodes, disks = 0, 0, 0
+  local onlineNodes, registeredNodes, disks, verifiedDisks = 0, 0, 0, 0
   local complete = true
 
   for _, node in pairs(nodes) do
@@ -30,8 +30,17 @@ function M.aggregate(nodes, now, ttl)
       if isFresh then
         onlineNodes = onlineNodes + 1
         local nodeDisks = tonumber(node.disks) or 0
-        if nodeDisks >= 0 and nodeDisks < math.huge then
+        local nodeVerified = tonumber(node.verified_disks)
+        if nodeDisks >= 0 and nodeDisks < math.huge and nodeDisks % 1 == 0 then
           disks = disks + nodeDisks
+          if nodeVerified and nodeVerified >= 0
+            and nodeVerified <= nodeDisks
+            and nodeVerified % 1 == 0 then
+            verifiedDisks = verifiedDisks + nodeVerified
+          else
+            complete = false
+          end
+          if nodeVerified ~= nodeDisks then complete = false end
         else
           complete = false
         end
@@ -65,7 +74,9 @@ function M.aggregate(nodes, now, ttl)
     used_percent = usedPercent,
     online_nodes = onlineNodes,
     registered_nodes = registeredNodes,
-    disks = disks
+    disks = disks,
+    verified_disks = verifiedDisks,
+    unverified_disks = math.max(0, disks - verifiedDisks)
   }
 end
 
