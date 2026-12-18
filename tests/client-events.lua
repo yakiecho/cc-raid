@@ -70,6 +70,8 @@ rednet = {
         response.online_nodes = 2
         response.registered_nodes = 2
         response.disks = 4
+        response.verified_disks = 4
+        response.unverified_disks = 0
       end
       os.queueEvent("rednet_message", master, response, protocol .. "-reply")
     end
@@ -135,6 +137,8 @@ expect(storage.free == 1024, "storage free space is incorrect")
 expect(storage.used == 3072, "storage used space is incorrect")
 expect(storage.used_percent == 75, "storage occupancy percentage is incorrect")
 expect(storage.online_nodes == 2 and storage.disks == 4, "storage node or disk counts are incorrect")
+expect(storage.verified_disks == 4 and storage.unverified_disks == 0,
+  "storage marker verification totals are incorrect")
 expect(sends == 4, "storage check did not use exactly one request")
 
 local capacity, free, used, percent, details = onlineClient:capacity()
