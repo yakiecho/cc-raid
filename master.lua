@@ -41,15 +41,24 @@ end
 local function nodeCall(nodeId, op, fields)
   return rpcLock:with("node-rpc", function()
     requestSequence = requestSequence + 1
-    local id = tostring(os.getComputerID()) .. ":" .. tostring(requestSequence)
+    local id = table.concat({
+      tostring(os.getComputerID()), tostring(os.epoch("utc")),
+      tostring(requestSequence)
+    }, ":")
     local packet = fields or {}
     packet.op, packet.request_id, packet.node_id = op, id, nodeId
-    packet.token = cfg.security and cfg.security.token
+    Common.signPacket(cfg, packet, Common.NODE_PROTOCOL)
     rednet.send(nodeId, packet, Common.NODE_PROTOCOL)
     local deadline = os.clock() + 10
     while os.clock() < deadline do
       local sender, response = rednet.receive(Common.NODE_PROTOCOL .. "-reply", math.max(0.1, deadline - os.clock()))
       if sender == nodeId and type(response) == "table" and response.request_id == id then
+        local authenticated, authError = Common.verifyPacket(
+          cfg, sender, response, Common.NODE_PROTOCOL
+        )
+        if not authenticated then
+          return nil, "storage node authentication failed: " .. tostring(authError)
+        end
         if response.ok then return response end
         return nil, response.error or "storage node error"
       end
@@ -68,9 +77,9 @@ local function allowedNode(sender)
 end
 
 local function discoverNode(sender, packet)
-  local security = cfg.security or { mode = "off" }
   if packet.op ~= "hello" or not allowedNode(sender) then return end
-  if security.mode ~= "off" and packet.token ~= security.token then return end
+  local authenticated = Common.verifyPacket(cfg, sender, packet, Common.NODE_PROTOCOL)
+  if not authenticated then return end
   local response = nodeCall(sender, "hello", {})
   if response and response.disks > 0 then
     metadata.nodes[tostring(sender)] = { id = sender, disks = response.disks, last_seen = os.epoch("utc") }
@@ -381,7 +390,12 @@ local function worker()
         if not ok and response == "Terminated" then error("Terminated", 0) end
         if not ok then response = { ok = false, error = tostring(response) } end
         response.request_id = item.packet.request_id
-        rednet.send(item.sender, response, cfg.protocol .. "-reply")
+        local signed, signError = pcall(Common.signPacket, cfg, response, cfg.protocol)
+        if signed then
+          rednet.send(item.sender, response, cfg.protocol .. "-reply")
+        else
+          printError("CC-RAID: could not sign client response: " .. tostring(signError))
+        end
       end
     end
   end

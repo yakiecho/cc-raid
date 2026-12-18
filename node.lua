@@ -42,11 +42,13 @@ local function getMounts()
 end
 
 local function authorized(sender, packet)
+  local valid = Common.verifyPacket(cfg, sender, packet, Common.NODE_PROTOCOL)
+  if not valid then return false end
   local security = cfg.security or { mode = "off" }
-  if security.mode == "off" then return true end
-  if type(packet) ~= "table" or packet.token ~= security.token then return false end
-  if security.mode == "token" then return true end
-  return security.mode == "allowlist" and tonumber(cfg.master_id) == sender
+  if security.mode == "allowlist" then
+    return tonumber(cfg.master_id) == sender
+  end
+  return security.mode == "off" or security.mode == "token"
 end
 
 local function diskStats()
@@ -119,13 +121,20 @@ local function handle(packet)
   return { ok = false, error = "unknown operation" }
 end
 
+local announceSequence = 0
 local function announce()
   while true do
-    rednet.broadcast({
+    announceSequence = announceSequence + 1
+    local packet = {
       op = "hello",
       node_id = nodeId,
-      token = cfg.security and cfg.security.token
-    }, Common.NODE_PROTOCOL)
+      request_id = table.concat({
+        tostring(nodeId), "hello", tostring(os.epoch("utc")),
+        tostring(announceSequence)
+      }, ":")
+    }
+    Common.signPacket(cfg, packet, Common.NODE_PROTOCOL)
+    rednet.broadcast(packet, Common.NODE_PROTOCOL)
     sleep(5)
   end
 end
@@ -137,6 +146,7 @@ local function listen()
       local ok, response = pcall(handle, packet)
       if not ok then response = { ok = false, error = tostring(response) } end
       response.request_id = packet.request_id
+      Common.signPacket(cfg, response, Common.NODE_PROTOCOL)
       rednet.send(sender, response, Common.NODE_PROTOCOL .. "-reply")
     end
   end

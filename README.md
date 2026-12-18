@@ -90,10 +90,14 @@ Other CC:Tweaked computers can also call `client.lua` directly. The protocol is 
 Security is selected per installation in `config.lua`:
 
 - `off`: no application authentication. Use only on a trusted network.
-- `token`: require a shared access token.
-- `allowlist`: require a shared token, an allowed client ID, and explicitly allowed storage node IDs on the master. On each node, set `master_id` to the master's computer ID.
+- `token`: require a shared secret and a per-packet keyed BLAKE3 authenticator.
+- `allowlist`: require the same packet authenticator plus an allowed client ID, and explicitly allowed storage node IDs on the master. On each node, set `master_id` to the master's computer ID.
 
-Rednet does not encrypt traffic. A token is an access check, not transport encryption. Do not treat this as protection against an attacker who can monitor or inject network traffic.
+The shared secret must contain at least 32 bytes and must be identical on every participant. It is never sent over Rednet. Each authenticated packet includes a UTC timestamp in milliseconds, the sender's computer ID, a unique request ID, the Rednet protocol name and the complete packet contents. CCryptoLib derives a 32-byte BLAKE3 key from the configured secret and computes a keyed BLAKE3 digest. Receivers verify the digest, sender ID and timestamp, then reject duplicate request IDs. The default accepted clock difference is 60 seconds; set `security.window_ms` to a value from 1000 to 300000 if the network needs a different window. Keep participant clocks synchronized.
+
+The BLAKE3 implementation is vendored from [CCryptoLib](https://github.com/migeyel/ccryptolib) under its MIT license. Its `blake3.lua`, `internal/packing.lua` and `internal/util.lua` files are stored under `vendor/ccryptolib`.
+
+Rednet still does not encrypt traffic. The digest authenticates packet contents and helps prevent replay within the timestamp window, but observers can still read file contents and metadata. This is not a replacement for an encrypted transport.
 
 ## RAID-0 semantics
 

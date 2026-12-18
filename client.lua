@@ -18,9 +18,15 @@ function Client.new(options)
 
   local self = setmetatable({}, Client)
   self.master = tonumber(options.master_id or cfg.master_id)
-  self.token = options.token or (cfg.security and cfg.security.token)
   self.timeout = tonumber(options.timeout or cfg.request_timeout) or 15
   self.protocol = cfg.protocol or Common.PROTOCOL
+  self.authConfig = cfg
+  if options.token ~= nil then
+    local security = {}
+    for key, value in pairs(cfg.security or {}) do security[key] = value end
+    security.token = options.token
+    self.authConfig = { protocol = self.protocol, security = security }
+  end
 
   -- Share a receive lock between all CC-RAID client objects using this protocol.
   local locks = rawget(rednet, "__ccraid_request_locks")
@@ -45,13 +51,13 @@ function Client:_request(op, args)
   for key, value in pairs(args or {}) do packet[key] = value end
 
   packet.op = op
-  packet.token = self.token
   packet.request_id = table.concat({
     tostring(os.getComputerID()),
     tostring(os.epoch and os.epoch("utc") or os.clock()),
     tostring(math.random(1, 1000000))
   }, "-")
 
+  Common.signPacket(self.authConfig, packet, self.protocol)
   rednet.send(self.master, packet, self.protocol)
 
   local deadline = os.clock() + self.timeout
@@ -61,6 +67,12 @@ function Client:_request(op, args)
 
     if sender == self.master and type(response) == "table"
       and response.request_id == packet.request_id then
+      local authenticated, authError = Common.verifyPacket(
+        self.authConfig, sender, response, self.protocol
+      )
+      if not authenticated then
+        return nil, "master authentication failed: " .. tostring(authError)
+      end
       if not response.ok then
         return nil, response.error or "request failed"
       end

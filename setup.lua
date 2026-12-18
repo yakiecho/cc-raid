@@ -36,8 +36,8 @@ if mode ~= "off" and mode ~= "token" and mode ~= "allowlist" then error("Invalid
 
 local token = ""
 if mode ~= "off" then
-  token = ask("Shared token (same on every participant)", "CHANGE-ME")
-  if #token < 16 then error("Token must contain at least 16 characters", 0) end
+  token = ask("Shared token (same on every participant, 32+ characters)", "")
+  if #token < 32 then error("Token must contain at least 32 characters", 0) end
 end
 
 local masterId = tonumber(ask("Master computer ID", "0")) or 0
@@ -74,7 +74,13 @@ local config = {
   request_timeout = 30,
   filesystem = { enabled = fsMode ~= "disabled", mode = fsMode, mountpoint = mountpoint },
   master_id = masterId,
-  security = { mode = mode, token = token, allowed_ids = allowed, allowed_node_ids = allowedNodes },
+  security = {
+    mode = mode,
+    token = token,
+    window_ms = 60000,
+    allowed_ids = allowed,
+    allowed_node_ids = allowedNodes
+  },
 }
 local h = fs.open(Paths.resolve("config.lua"), "w")
 h.write("return " .. textutils.serialize(config) .. "\n")
