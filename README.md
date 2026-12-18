@@ -84,7 +84,7 @@ lua /usr/lib/ccraid/tests/storage.lua
 
 The test exercises the mount listing, `open` modes, text and binary writes, `seek`, `attributes`, `find`, `complete`, nested `copy` and `move`, missing-path queries, and copies between local storage and RAID. It creates and removes temporary test files.
 
-The storage test first checks availability aggregation with online, stale and incomplete node reports. It then writes up to 512 KiB of temporary test data, while keeping at least 256 KiB free, verifies read-back and occupancy growth, checks that all registered nodes remain available, and removes the temporary directory. Run it on a client with all storage nodes online. It does not intentionally fill disks to 100%.
+The storage test first checks availability aggregation with online, stale and incomplete node reports. It then verifies that every mounted data disk passed its hidden marker write/read check, writes up to 512 KiB of temporary test data while keeping at least 256 KiB free, verifies read-back and occupancy growth, checks that all registered nodes remain available, and removes the temporary directory. Run it on a client with all storage nodes online. It does not intentionally fill disks to 100%.
 
 ### Error handling on standard CraftOS
 
@@ -103,6 +103,8 @@ The client preserves unrelated CraftOS events while waiting for a Rednet reply. 
 `startup_delay` (default 3 seconds) sets the minimum response window for the single startup handshake. It is not a pre-start sleep: Rednet initializes immediately and the client waits for the Master reply during the handshake. `connect_timeout` (default 2.5 seconds) can increase that window; the larger value is used. Set `startup_delay` to `0` to rely on `connect_timeout` alone. Unrelated CraftOS and Radiance events are preserved while waiting. Filesystem metadata queries use `query_timeout` (default 2.5 seconds). File reads and mutations use `request_timeout`.
 
 ### Storage capacity and occupancy
+
+Update the Master and every storage node to the same current CC-RAID version. The updated Master treats a missing `verified_disks` report from an older node as incomplete, so mixed versions intentionally do not report the whole array as available.
 
 At startup and whenever a disk is first seen, each storage node creates a hidden `.ccraid/.mount-check` marker on every mounted data disk, then reads it back. The marker contains the node and disk identity; it is private CC-RAID metadata and does not alter user files. Each health report rewrites and reads the marker again, which also detects disks that have become read-only. Node reports include both the mounted disk count and the number whose marker, capacity and free-space checks passed. The Master aggregates these cached values, so a client storage query does not start a slow status request to every node. A report expires after 15 seconds without an announcement. If any registered node is offline or any mounted disk fails verification, `complete` and `available` are false. Partial capacity totals are still returned for diagnosis, with `verified_disks` and `unverified_disks` showing the disk-level result.
 
