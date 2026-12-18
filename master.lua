@@ -216,8 +216,16 @@ end
 
 local function activeNodes()
   local result = {}
+  local now = os.epoch("utc")
   for _, node in pairs(metadata.nodes) do
-    if type(node) == "table" and tonumber(node.id) then
+    local lastSeen = type(node) == "table" and tonumber(node.last_seen) or 0
+    local verified = type(node) == "table" and tonumber(node.verified_disks) or 0
+    if type(node) == "table"
+      and tonumber(node.id)
+      and lastSeen > 0
+      and now >= lastSeen
+      and now - lastSeen <= NODE_STATS_TTL
+      and verified > 0 then
       result[#result + 1] = tonumber(node.id)
     end
   end
