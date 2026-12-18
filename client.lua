@@ -429,6 +429,9 @@ end
 function Client:capacity()
   local storage, err = self:storage()
   if not storage then return nil, err end
+  if not storage.available then
+    return nil, "RAID storage statistics are incomplete"
+  end
   return storage.capacity, storage.free, storage.used,
     storage.used_percent, storage
 end
