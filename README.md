@@ -85,7 +85,7 @@ The test exercises the mount listing, `open` modes, text and binary writes, `see
 
 The RAID filesystem adapter catches remote operation and transport failures and reports them without terminating the CraftOS shell. The mount root is checked against the Master when queried, so entering `/raid` fails visibly if the Master is unreachable or access is denied. A disconnected network reports a timeout.
 
-An authentication rejection is sent as an explicit `auth_rejected` reply, allowing a client with a wrong token to display `access denied`. Other replies with an invalid authenticator are ignored while the client waits for a valid reply or timeout. This prevents a forged or modified response from generating a misleading authentication error. The computer remains running and the local filesystem stays available. A failed operation does not imply that the remote file was changed.
+An authentication rejection is sent as an explicit `auth_rejected` reply, allowing a client with a wrong token to display `access denied`. Other replies with an invalid authenticator are ignored while the client waits for a valid reply or timeout. This prevents a forged or modified response from generating a misleading authentication error. This behavior requires the updated Master and Client protocol implementation, so update both sides together. The computer remains running and the local filesystem stays available. A failed operation does not imply that the remote file was changed.
 
 If the client cannot initialize the mount, for example because no modem is attached, the reason is printed and CraftOS continues without the RAID mount. Fix the cause and reinstall the hook by running `unfs.lua` or rebooting.
 
