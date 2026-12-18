@@ -135,6 +135,15 @@ function M.install(options)
   end
   adapter = instance
 
+  local connected = true
+  if type(RAIDFS.client) == "table" and type(RAIDFS.client.status) == "function" then
+    connected = RAIDFS.client:status()
+  end
+  if not connected then
+    local message = "CC-RAID: RAID не найден. Проверь подключение."
+    if type(printError) == "function" then printError(message) else print(message) end
+  end
+
   -- Patch the existing API table in place. Programs holding fs references see the hook.
   for _, name in ipairs(METHODS) do
     if type(native[name]) == "function" then
