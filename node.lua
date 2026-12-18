@@ -53,7 +53,7 @@ end
 -- Every data disk receives a persistent, hidden marker in the node's private
 -- .ccraid directory. The marker is created on first mount and read back.
 -- A disk is counted as verified only when its marker and capacity are readable.
-local function verifyMount(mount)
+local function verifyMount(mount, testWrite)
   local ok, result = pcall(function()
     local dir = fs.combine(mount.path, ".ccraid")
     local markerPath = fs.combine(dir, ".mount-check")
@@ -80,7 +80,7 @@ local function verifyMount(mount)
     end
 
     -- Create or repair only CC-RAID's own marker. User files are untouched.
-    if current ~= expected then
+    if testWrite or current ~= expected then
       local handle = fs.open(markerPath, "wb")
       if not handle then error("disk is not writable", 0) end
       handle.write(expected)
@@ -124,7 +124,9 @@ local function diskStats()
   local verifiedDisks = 0
 
   for _, mount in ipairs(mounts) do
-    local markerOk = verifyMount(mount)
+    -- Rewrite and read back the marker during each node health report. This
+    -- catches disks which have become read-only after the initial mount.
+    local markerOk = verifyMount(mount, true)
     local capacityOk, diskCapacity = pcall(fs.getCapacity, mount.path)
     local freeOk, diskFree = pcall(fs.getFreeSpace, mount.path)
     local statsOk = capacityOk and freeOk
@@ -148,7 +150,7 @@ local mountSequence = 0
 local function chooseMount()
   local available = {}
   for _, mount in ipairs(getMounts()) do
-    if verifyMount(mount) then
+    if verifyMount(mount, false) then
       available[#available + 1] = mount
     end
   end
