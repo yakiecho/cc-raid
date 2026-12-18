@@ -40,30 +40,6 @@ local function replayEvents(events)
   end
 end
 
--- Wait without consuming events owned by CraftOS, Radiance or other services.
-local function waitPreservingEvents(seconds)
-  if seconds <= 0 then return end
-
-  local timer = os.startTimer(seconds)
-  local deferred = {}
-
-  while true do
-    local event = table.pack((os.pullEventRaw or os.pullEvent)())
-
-    if event[1] == "terminate" then
-      pcall(os.cancelTimer, timer)
-      replayEvents(deferred)
-      error("Terminated", 0)
-    elseif event[1] == "timer" and event[2] == timer then
-      break
-    else
-      deferred[#deferred + 1] = event
-    end
-  end
-
-  replayEvents(deferred)
-end
-
 -- Wait for the shared Rednet receive lock without consuming keyboard,
 -- mouse, paste, timer or terminal events.
 local function withRequestLock(lock, callback)
@@ -128,6 +104,10 @@ function Client.new(options)
     options.startup_delay ~= nil and options.startup_delay or cfg.startup_delay,
     3
   )
+  -- startup_delay is a connection-check grace window, not a sleep before
+  -- initializing Rednet. The larger configured timeout is used for the one
+  -- startup handshake so a Master which is still starting can answer.
+  self.startupTimeout = math.max(self.connectTimeout, self.startupDelay)
   self.protocol = cfg.protocol or Common.PROTOCOL
   self.authConfig = cfg
 
@@ -168,11 +148,10 @@ function Client.new(options)
   end
   self._health = healthStates[healthKey]
 
-  -- Delay and initialize Rednet only for the first check in this Lua
-  -- runtime. Later Client objects reuse the shared state without reconnecting.
+  -- Initialize Rednet immediately. The startup grace window is used by the
+  -- hello request itself, rather than delaying all client initialization.
+  -- Later Client objects reuse the shared state without reconnecting.
   if not self._health.checked then
-    waitPreservingEvents(self.startupDelay)
-
     local opened, openError = pcall(Common.openRednet)
     self._rednetReady = opened
     if not opened then self._rednetError = tostring(openError) end
@@ -287,7 +266,7 @@ function Client:check()
     end
 
     local response, requestError, reachedMaster, timedOut =
-      self:_exchange("hello", {}, self.connectTimeout)
+      self:_exchange("hello", {}, self.startupTimeout)
 
     if response or reachedMaster then
       markOnline(self)
