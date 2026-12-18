@@ -140,7 +140,7 @@ local function mountChild(path)
 end
 
 local function check(value, err, level)
-  if not value then error(err or "RAID filesystem operation failed", level or 3) end
+  if not value then error(err or "RAID filesystem operation failed", 0) end
   return value
 end
 
@@ -684,9 +684,11 @@ function proxy.getFreeSpace(path)
     end
     return native.getFreeSpace(path)
   end
-  local _, free = client:capacity()
-  if type(free) ~= "number" then error("cannot determine RAID free space", 2) end
-  return free
+  local _, freeOrError = client:capacity()
+  if type(freeOrError) ~= "number" then
+    error(freeOrError or "cannot determine RAID free space", 0)
+  end
+  return freeOrError
 end
 
 function proxy.getCapacity(path)
@@ -699,8 +701,10 @@ function proxy.getCapacity(path)
     end
     return native.getCapacity(path)
   end
-  local capacity = client:capacity()
-  if type(capacity) ~= "number" then error("cannot determine RAID capacity", 2) end
+  local capacity, capacityError = client:capacity()
+  if type(capacity) ~= "number" then
+    error(capacityError or "cannot determine RAID capacity", 0)
+  end
   return capacity
 end
 
@@ -884,6 +888,80 @@ function proxy.complete(path, location, options, includeDirs)
   end
 
   return results
+end
+
+-- Convert filesystem operation failures into visible diagnostics rather
+-- than letting a remote access error escape through the CraftOS shell/BIOS.
+-- The filesystem remains mounted; the failed operation returns a safe value.
+local lastReportedError
+local lastReportedAt = -math.huge
+
+local function reportFilesystemError(operation, message)
+  message = tostring(message)
+  local now = os.clock()
+  local key = operation .. "\0" .. message
+
+  -- Completion and directory probing can repeat the same failing request
+  -- many times per second. Suppress only immediate duplicate messages.
+  if key == lastReportedError and now - lastReportedAt < 1 then return end
+  lastReportedError = key
+  lastReportedAt = now
+
+  local line = "CC-RAID " .. operation .. ": " .. message
+  if type(printError) == "function" then
+    printError(line)
+  else
+    print(line)
+  end
+end
+
+local function fallbackOpen(message)
+  return nil, tostring(message)
+end
+local function fallbackFalse(message)
+  return false, tostring(message)
+end
+
+local fallbacks = {
+  open = fallbackOpen,
+  list = function() return {} end,
+  exists = fallbackFalse,
+  isDir = fallbackFalse,
+  combine = function(path, ...) return native.combine(path, ...) end,
+  getSize = function() return 0 end,
+  getFreeSpace = function() return 0 end,
+  getCapacity = function() return 0 end,
+  getDrive = function() return nil end,
+  isReadOnly = function() return false end,
+  isDriveRoot = function() return false end,
+  attributes = function() return nil end,
+  find = function() return {} end,
+  complete = function() return {} end,
+  makeDir = fallbackFalse,
+  delete = fallbackFalse,
+  move = fallbackFalse,
+  copy = fallbackFalse,
+}
+
+for name, original in pairs(proxy) do
+  if type(original) == "function" then
+    local fallback = fallbacks[name] or function() return nil end
+    proxy[name] = function(...)
+      local result = table.pack(pcall(original, ...))
+      if not result[1] then
+        local message = tostring(result[2])
+        reportFilesystemError(name, message)
+        return fallback(message, ...)
+      end
+
+      local first, second = result[2], result[3]
+      if (first == nil or first == false) and type(second) == "string" then
+        reportFilesystemError(name, second)
+      end
+
+      return table.unpack(result, 2, result.n)
+    end
+  end
 end
 
 return {
