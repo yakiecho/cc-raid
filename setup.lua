@@ -74,7 +74,7 @@ local config = {
   request_timeout = 30,
   query_timeout = 2.5,
   connect_timeout = 2.5,
-  startup_delay = 3,
+  startup_delay = 3, -- minimum response window for the one startup Master handshake
   filesystem = { enabled = fsMode ~= "disabled", mode = fsMode, mountpoint = mountpoint },
   master_id = masterId,
   security = {
