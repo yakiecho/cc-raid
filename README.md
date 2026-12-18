@@ -81,6 +81,12 @@ lua /usr/lib/ccraid/tests/fs-compat.lua
 
 The test exercises the mount listing, `open` modes, text and binary writes, `seek`, `attributes`, `find`, `complete`, nested `copy` and `move`, missing-path queries, and copies between local storage and RAID. It creates and removes temporary test files.
 
+### Error handling on standard CraftOS
+
+The RAID filesystem adapter catches operation failures returned by the Master, including authentication errors such as `access denied`. It prints the operation and original error (for example, `CC-RAID list: access denied`) and returns a safe failure value instead of allowing that remote error to escape into the CraftOS shell. The computer remains running and the local filesystem stays available. A failed operation does not imply that the remote file was changed.
+
+If the client cannot initialize the mount, for example because no modem is attached, the reason is printed and CraftOS continues without the RAID mount. Fix the cause and reinstall the hook by running `unfs.lua` or rebooting.
+
 ### Network API
 
 Other CC:Tweaked computers can also call `client.lua` directly. The protocol is Rednet-based and supports read, write, delete, list, stat, exists, isDir, mkdir, move, copy and capacity operations.
