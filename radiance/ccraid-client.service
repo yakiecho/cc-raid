@@ -1,0 +1,10 @@
+[Unit]
+Description=CC-RAID network filesystem client
+
+[Service]
+ExecStart=/usr/lib/ccraid/ccraid-client-service.lua
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
