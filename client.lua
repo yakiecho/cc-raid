@@ -410,6 +410,7 @@ local ADMIN_COMMANDS = {
   status = true,
   nodes = true,
   clients = true,
+  access = true,
   node_refresh = true,
   acl = true,
   backup = true
