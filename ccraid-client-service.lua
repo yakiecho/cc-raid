@@ -25,40 +25,23 @@ local function bootstrapPaths()
     end
   end
 
-  error("CC-RAID path helper not found. Run the CC-RAID installer first.", 0)
+  error("CC-RAID path helper not found.", 0)
 end
 
 local Paths = bootstrapPaths()
-local Common = Paths.load("lib/common.lua")
-local config = Common.loadConfig()
-
-if config.role ~= "client" then
-  error("CC-RAID Radiance service requires role = \"client\" in config.lua.", 0)
-end
-
-local filesystem = type(config.filesystem) == "table" and config.filesystem or {}
-if filesystem.enabled == false or filesystem.mode == "disabled" then
-  error("CC-RAID filesystem is disabled in config.lua.", 0)
-end
-
--- Loading unfs.lua installs the filesystem hooks in the shared CraftOS fs table.
--- The Client performs its single startup handshake here; no extra launch delay is added.
 local UnFS = Paths.load("unfs.lua")
 local status = UnFS.status()
 
-if not status.installed then
-  error("CC-RAID filesystem hooks were not installed. Check the modem and config.lua.", 0)
-end
+-- This entrypoint is a background driver host, not a shell or terminal app.
+-- A disabled or unavailable mount should not emit terminal diagnostics.
+if not status.installed then return end
 
-print("CC-RAID client service active.")
-print("Master: " .. tostring(config.master_id))
-print("Mount: " .. tostring(status.mountpoint))
-
+-- Radiance can launch this as a background service. The fs API table is
+-- patched in place, so other programs in this runtime use the same adapter.
 while true do
   local event = os.pullEventRaw()
   if event == "terminate" then
     UnFS.uninstall()
-    print("CC-RAID filesystem hooks removed.")
-    return
+    break
   end
 end
