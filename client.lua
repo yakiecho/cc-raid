@@ -402,7 +402,7 @@ function Client:storage()
     disks = tonumber(response.disks) or 0,
     verified_disks = tonumber(response.verified_disks) or 0,
     unverified_disks = tonumber(response.unverified_disks)
-      or math.max(0, (tonumber(response.disks) or 0) - (tonumber(response.verified_disks) or 0)
+      or math.max(0, (tonumber(response.disks) or 0) - (tonumber(response.verified_disks) or 0))
   }
 end
 
