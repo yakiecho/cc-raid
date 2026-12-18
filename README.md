@@ -67,11 +67,19 @@ The adapter routes paths under the configured mountpoint over Rednet. Other path
 
 The adapter implements the CC:Tweaked filesystem operations `open`, `list`, `exists`, `isDir`, `combine`, `getSize`, `getFreeSpace`, `getCapacity`, `getDrive`, `isReadOnly`, `isDriveRoot`, `attributes`, `find`, `complete`, `makeDir`, `delete`, `move` and `copy`. File handles support read, readLine, readAll, write, writeLine, flush, close and seek. Open modes `r`, `w`, `a`, `r+`, `w+` and their binary variants are supported. Copy and move also work between local storage and RAID.
 
-`fs.combine` recognizes the mount name as a root alias. For example, `edit raid/a.lua` resolves to `/raid/a.lua` even when the current directory is elsewhere. `fs.find` returns an empty result for missing paths, and `fs.complete` follows CraftOS completion rules, including hidden-file and directory suggestions.
+`fs.combine` recognizes the mount path as a root alias. For example, `edit raid/a.lua` resolves to `/raid/a.lua` even when the current directory is elsewhere. The mountpoint and its parent directories are visible through `fs.list`, `fs.exists`, `fs.isDir` and `fs.attributes`, just like a mounted filesystem. `fs.find` traverses local and RAID paths and returns an empty result for missing paths. `fs.complete` follows CraftOS completion rules, including hidden-file and directory suggestions. Missing paths also follow native query semantics: `fs.getDrive` returns no value and `fs.isDriveRoot` returns `false`.
 
 This is a Lua-level hook, not a native mount or security boundary. It cannot intercept individual function references saved before installation, or isolated environments which use a different `fs` table. Load `unfs.lua` in each independent environment that needs the mount. The current file-handle implementation buffers a complete file in client memory and sends complete file contents over Rednet, so very large files remain constrained by available RAM and Rednet packet size.
 
-**Radiance UnBIOS:** update `boot/radbios/unbios.lua` from the companion `cc-radiance` repository. It installs the mount-aware `fs.combine` wrapper before the replacement BIOS copies the native filesystem API. Network-backed file operations are still installed later by `unfs.lua`, once the Rednet API is available. The early wrapper reads `filesystem.mountpoint` and `filesystem.mode` from `/usr/lib/ccraid/config.lua`.
+**Radiance UnBIOS:** update `boot/radbios/unbios.lua` from the companion `cc-radiance` repository. It installs the mount-aware `fs.combine` wrapper before the replacement BIOS copies the native filesystem API. Network-backed file operations are installed later by `unfs.lua`, once the Rednet API is available. The early wrapper reads `filesystem.mountpoint` and `filesystem.mode` from `/usr/lib/ccraid/config.lua`.
+
+Run the compatibility smoke test on a client with the master and storage nodes online:
+
+```sh
+lua /usr/lib/ccraid/tests/fs-compat.lua
+```
+
+The test exercises the mount listing, `open` modes, text and binary writes, `seek`, `attributes`, `find`, `complete`, nested `copy` and `move`, missing-path queries, and copies between local storage and RAID. It creates and removes temporary test files.
 
 ### Network API
 

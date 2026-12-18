@@ -81,27 +81,32 @@ local function rejectInvalid(target)
   if target == INVALID then error("path escapes RAID mount", 3) end
 end
 
-local function aliasRemainder(path)
+local function aliasMatch(path)
   if type(path) ~= "string" then return nil end
   path = path:gsub("\\", "/"):gsub("/+", "/")
   while path:sub(1, 2) == "./" do path = path:sub(3) end
   path = path:gsub("^/+", "")
-  if path == PREFIX_REL then return "" end
-  if path:sub(1, #PREFIX_REL + 1) == PREFIX_REL .. "/" then
-    return path:sub(#PREFIX_REL + 2)
+
+  local parts = split(path)
+  if #parts == 0 then return nil end
+
+  local matched = math.min(#parts, #PREFIX_PARTS)
+  for i = 1, matched do
+    if parts[i] ~= PREFIX_PARTS[i] then return nil end
   end
-  return nil
+
+  local suffix = {}
+  for i = matched + 1, #parts do suffix[#suffix + 1] = parts[i] end
+  return matched, table.concat(suffix, "/")
 end
 
-local function combineMountAlias(args, index, remainder)
+local function combineMountAlias(args, index, matched, remainder)
   local parts = {}
-  for _, part in ipairs(PREFIX_PARTS) do parts[#parts + 1] = part end
+  for i = 1, matched do parts[#parts + 1] = PREFIX_PARTS[i] end
 
   local suffix = remainder or ""
   for i = index + 1, #args do
-    if type(args[i]) ~= "string" then
-      return nil
-    end
+    if type(args[i]) ~= "string" then return nil end
     suffix = suffix .. "/" .. args[i]:gsub("\\", "/")
   end
 
@@ -110,8 +115,11 @@ local function combineMountAlias(args, index, remainder)
       if STRICT then error("dot segments are disabled in strict RAID mode", 3) end
     elseif segment == ".." then
       if STRICT then error("dot segments are disabled in strict RAID mode", 3) end
-      if #parts <= #PREFIX_PARTS then
+      if #parts == #PREFIX_PARTS then
         error("path escapes RAID mount", 3)
+      end
+      if #parts == 0 then
+        error("path escapes computer root", 3)
       end
       parts[#parts] = nil
     else
@@ -120,6 +128,17 @@ local function combineMountAlias(args, index, remainder)
   end
 
   return native.combine(table.concat(parts, "/"))
+end
+
+local function mountChild(path)
+  if type(path) ~= "string" then return nil end
+  local normalized = native.combine(path):gsub("^/+", "")
+  local parts = split(normalized)
+  if #parts >= #PREFIX_PARTS then return nil end
+  for i = 1, #parts do
+    if parts[i] ~= PREFIX_PARTS[i] then return nil end
+  end
+  return PREFIX_PARTS[#parts + 1]
 end
 
 local function check(value, err, level)
@@ -220,8 +239,11 @@ local function openRemote(path, mode)
         return string.char(byte)
       end
 
-      if type(count) ~= "number" or count < 0 then
-        error("count must be a non-negative number", 2)
+      if type(count) ~= "number" then
+        error("count must be a number", 2)
+      end
+      if count < 0 then
+        error("Cannot read a negative number of bytes", 2)
       end
       count = math.floor(count)
       if count == 0 then return "" end
@@ -266,15 +288,16 @@ local function openRemote(path, mode)
       ensureWritable()
 
       if type(value) == "number" then
-        if not binary then
-          error("number writes require binary mode", 3)
+        if binary then
+          if value < 0 or value > 255 or value % 1 ~= 0 then
+            error("byte must be an integer in range 0..255", 3)
+          end
+          value = string.char(value)
+        else
+          value = tostring(value)
         end
-        if value < 0 or value > 255 or value % 1 ~= 0 then
-          error("byte must be an integer in range 0..255", 3)
-        end
-        value = string.char(value)
       elseif type(value) ~= "string" then
-        error("bad argument #1 (string expected)", 3)
+        error("bad argument #1 (string or number expected)", 3)
       end
 
       if appendMode then position = #data + 1 end
@@ -354,11 +377,18 @@ setmetatable(proxy, { __index = native })
 function proxy.combine(path, ...)
   if type(path) ~= "string" then return native.combine(path, ...) end
 
-  local args = { path, ... }
+  local args = { path }
+  local count = select("#", ...)
+  for i = 1, count do
+    local part = select(i, ...)
+    if type(part) ~= "string" then return native.combine(path, ...) end
+    args[#args + 1] = part
+  end
+
   for i, part in ipairs(args) do
-    local remainder = aliasRemainder(part)
-    if remainder ~= nil then
-      local combined = combineMountAlias(args, i, remainder)
+    local matched, remainder = aliasMatch(part)
+    if matched then
+      local combined = combineMountAlias(args, i, matched, remainder)
       if combined ~= nil then return combined end
     end
   end
@@ -450,7 +480,10 @@ end
 function proxy.open(path, mode)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.open(path, mode) end
+  if target == nil then
+    if mountChild(path) then return nil, "is a directory" end
+    return native.open(path, mode)
+  end
   if target == "" then return nil, "is a directory" end
   return openRemote(target, mode)
 end
@@ -458,7 +491,10 @@ end
 function proxy.exists(path)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.exists(path) end
+  if target == nil then
+    if mountChild(path) then return true end
+    return native.exists(path)
+  end
   if target == "" then return true end
   return remoteExists(target)
 end
@@ -466,7 +502,10 @@ end
 function proxy.isDir(path)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.isDir(path) end
+  if target == nil then
+    if mountChild(path) then return true end
+    return native.isDir(path)
+  end
   if target == "" then return true end
   return remoteIsDir(target)
 end
@@ -474,7 +513,27 @@ end
 function proxy.list(path)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.list(path) end
+  if target == nil then
+    local child = mountChild(path)
+    local names
+    if native.exists(path) then
+      names = native.list(path)
+    elseif child then
+      names = {}
+    else
+      return native.list(path)
+    end
+
+    if child then
+      local found = false
+      for _, name in ipairs(names) do
+        if name == child then found = true; break end
+      end
+      if not found then names[#names + 1] = child end
+      table.sort(names)
+    end
+    return names
+  end
 
   local entries, err = client:list(target)
   check(entries, err)
@@ -488,7 +547,10 @@ end
 function proxy.makeDir(path)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.makeDir(path) end
+  if target == nil then
+    if mountChild(path) then return end
+    return native.makeDir(path)
+  end
   if target == "" then return end
   check(client:mkdir(target))
 end
@@ -496,7 +558,10 @@ end
 function proxy.delete(path)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.delete(path) end
+  if target == nil then
+    if mountChild(path) then error("cannot delete a RAID mount parent", 2) end
+    return native.delete(path)
+  end
   if target == "" then error("cannot delete RAID mount root", 2) end
   check(client:delete(target))
 end
@@ -506,7 +571,15 @@ function proxy.move(path, dest)
   rejectInvalid(source)
   rejectInvalid(target)
 
-  if source == nil and target == nil then return native.move(path, dest) end
+  if source == nil and target == nil then
+    if mountChild(path) or mountChild(dest) then
+      error("cannot move a RAID mount parent", 2)
+    end
+    return native.move(path, dest)
+  end
+  if mountChild(path) or mountChild(dest) then
+    error("cannot move a RAID mount parent", 2)
+  end
   if source == "" then error("cannot move the RAID mount root", 2) end
   if source ~= nil and target ~= nil then
     if target == "" then error("cannot move the RAID mount root", 2) end
@@ -531,7 +604,15 @@ function proxy.copy(path, dest)
   rejectInvalid(source)
   rejectInvalid(target)
 
-  if source == nil and target == nil then return native.copy(path, dest) end
+  if source == nil and target == nil then
+    if mountChild(path) or mountChild(dest) then
+      error("cannot copy a RAID mount parent", 2)
+    end
+    return native.copy(path, dest)
+  end
+  if mountChild(path) or mountChild(dest) then
+    error("cannot copy a RAID mount parent", 2)
+  end
   if source ~= nil and target ~= nil then
     if source == "" or target == "" then error("cannot copy the RAID mount root", 2) end
     if source == target or target:sub(1, #source + 1) == source .. "/" then
@@ -551,7 +632,10 @@ end
 function proxy.getSize(path)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.getSize(path) end
+  if target == nil then
+    if mountChild(path) then return 0 end
+    return native.getSize(path)
+  end
   local stat = getStat(target)
   return stat.size or 0
 end
@@ -559,8 +643,14 @@ end
 function proxy.getDrive(path)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.getDrive(path) end
-  if target ~= "" and not remoteExists(target) then error("path not found", 2) end
+  if target == nil then
+    if mountChild(path) then
+      if native.exists(path) then return native.getDrive(path) end
+      return native.getDrive("/")
+    end
+    return native.getDrive(path)
+  end
+  if target ~= "" and not remoteExists(target) then return end
   return "raid"
 end
 
@@ -574,8 +664,13 @@ end
 function proxy.getFreeSpace(path)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.getFreeSpace(path) end
-  if target ~= "" and not remoteExists(target) then error("path not found", 2) end
+  if target == nil then
+    if mountChild(path) then
+      if native.exists(path) then return native.getFreeSpace(path) end
+      return native.getFreeSpace("/")
+    end
+    return native.getFreeSpace(path)
+  end
   local _, free = client:capacity()
   if type(free) ~= "number" then error("cannot determine RAID free space", 2) end
   return free
@@ -584,8 +679,13 @@ end
 function proxy.getCapacity(path)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.getCapacity(path) end
-  if target ~= "" and not remoteExists(target) then error("path not found", 2) end
+  if target == nil then
+    if mountChild(path) then
+      if native.exists(path) then return native.getCapacity(path) end
+      return native.getCapacity("/")
+    end
+    return native.getCapacity(path)
+  end
   local capacity = client:capacity()
   if type(capacity) ~= "number" then error("cannot determine RAID capacity", 2) end
   return capacity
@@ -594,15 +694,30 @@ end
 function proxy.isDriveRoot(path)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.isDriveRoot(path) end
-  if target ~= "" and not remoteExists(target) then error("path not found", 2) end
-  return target == ""
+  if target == nil then
+    if mountChild(path) and not native.exists(path) then return false end
+    return native.isDriveRoot(path)
+  end
+  if target == "" then return true end
+  if not remoteExists(target) then return false end
+  return false
 end
 
 function proxy.attributes(path)
   local target = remote(path)
   rejectInvalid(target)
-  if target == nil then return native.attributes(path) end
+  if target == nil then
+    if mountChild(path) and not native.exists(path) then
+      return {
+        isDir = true,
+        size = 0,
+        isReadOnly = false,
+        created = 0,
+        modified = 0
+      }
+    end
+    return native.attributes(path)
+  end
   local stat = getStat(target)
   return {
     isDir = stat.type == "directory",
@@ -619,50 +734,45 @@ local function luaPattern(mask)
 end
 
 function proxy.find(pattern)
-  local target = remote(pattern)
-  rejectInvalid(target)
-  if target == nil then return native.find(pattern) end
+  if type(pattern) ~= "string" then error("bad argument #1 (string expected)", 2) end
 
-  local parts = split(target)
+  pattern = proxy.combine(pattern)
+  if pattern == ".." or pattern:sub(1, 3) == "../" then
+    error("/" .. pattern .. ": Invalid Path", 2)
+  end
+
+  local parts = split(pattern)
   local results = {}
 
   local function walk(directory, index)
     local part = parts[index]
     if part == nil then
-      local exists, err = client:exists(directory)
-      if err then error(err, 3) end
-      if exists then
-        local path = PREFIX_REL
-        if directory ~= "" then path = path .. "/" .. directory end
-        results[#results + 1] = path
+      if proxy.exists(directory) then
+        results[#results + 1] = directory
       end
       return
     end
 
-    local hasWildcard = part:find("[*?]") ~= nil
-    if not hasWildcard then
-      local child = directory == "" and part or directory .. "/" .. part
+    if not part:find("[*?]") then
+      local child = proxy.combine(directory, part)
       walk(child, index + 1)
       return
     end
 
-    local isDirectory, dirErr = client:isDir(directory)
-    if dirErr then error(dirErr, 3) end
-    if not isDirectory then return end
+    if not proxy.isDir(directory) then return end
 
-    local entries, err = client:list(directory)
-    if not entries then error(err or "cannot list RAID directory", 3) end
+    local ok, entries = pcall(proxy.list, directory)
+    if not ok then return end
 
     local matcher = luaPattern(part)
-    for _, item in ipairs(entries) do
-      if item.name:match(matcher) then
-        local child = directory == "" and item.name or directory .. "/" .. item.name
+    for _, name in ipairs(entries) do
+      if name:match(matcher) then
+        local child = proxy.combine(directory, name)
         walk(child, index + 1)
       end
     end
   end
 
-  if #parts == 0 then return { PREFIX_REL } end
   walk("", 1)
   return results
 end
@@ -673,6 +783,12 @@ function proxy.complete(path, location, options, includeDirs)
 
   local includeFiles, includeDirectories, includeHidden
   if type(options) == "table" then
+    for _, key in ipairs({ "include_files", "include_dirs", "include_hidden" }) do
+      local value = options[key]
+      if value ~= nil and type(value) ~= "boolean" then
+        error("bad argument #3 (option '" .. key .. "' must be a boolean)", 2)
+      end
+    end
     includeFiles = options.include_files ~= false
     includeDirectories = options.include_dirs ~= false
     includeHidden = options.include_hidden ~= false
@@ -708,33 +824,39 @@ function proxy.complete(path, location, options, includeDirs)
     end
   end
 
-  local target = remote(directory)
-  rejectInvalid(target)
-  if target == nil then return native.complete(path, location, options, includeDirs) end
+  if not proxy.isDir(directory) then return {} end
+  local entries = proxy.list(directory)
 
-  local isDirectory, dirErr = client:isDir(target)
-  if dirErr then error(dirErr, 2) end
-  if not isDirectory then return {} end
-
-  local entries, err = client:list(target)
-  if not entries then error(err or "cannot list RAID directory", 2) end
+  -- The mount alias is rooted at the computer root, regardless of the
+  -- current shell directory. Offer its first component while typing "raid".
+  if not path:find("[/\\\\]") and directory == location then
+    local first = PREFIX_PARTS[1]
+    if first:sub(1, #partial) == partial then
+      local found = false
+      for _, name in ipairs(entries) do
+        if name == first then found = true; break end
+      end
+      if not found then entries[#entries + 1] = first end
+    end
+  end
 
   local results = {}
   if path == "" and includeDirectories then
     results[#results + 1] = "."
   end
-  if target ~= "" and path == "" then
+  if directory ~= "" and path == "" then
     results[#results + 1] = includeDirectories and ".." or "../"
   elseif path == "." then
     results[#results + 1] = includeDirectories and "." or "./"
   end
 
   local showHidden = includeHidden or partial:sub(1, 1) == "."
-  for _, item in ipairs(entries) do
-    if item.name:sub(1, #partial) == partial
-      and (showHidden or item.name:sub(1, 1) ~= ".") then
-      local remainder = item.name:sub(#partial + 1)
-      if item.type == "directory" then
+  for _, name in ipairs(entries) do
+    if name:sub(1, #partial) == partial
+      and (showHidden or name:sub(1, 1) ~= ".") then
+      local remainder = name:sub(#partial + 1)
+      local child = proxy.combine(directory, name)
+      if proxy.isDir(child) then
         results[#results + 1] = remainder .. "/"
         if includeDirectories and #remainder > 0 then
           results[#results + 1] = remainder
