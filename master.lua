@@ -20,6 +20,7 @@ if type(Paths) ~= "table" then error("CC-RAID path helper not found", 0) end
 
 local Common = Paths.load("lib/common.lua")
 local Locks = Paths.load("lib/locks.lua")
+local Storage = Paths.load("lib/storage.lua")
 local cfg = Common.loadConfig()
 if cfg.role ~= "master" then error("config role must be master", 0) end
 Common.openRednet()
@@ -388,56 +389,7 @@ local function handle(sender, packet)
     commitParents(parentDirs)
     save(); return { ok = true }
   elseif op == "capacity" then
-    local capacity, free = 0, 0
-    local onlineNodes, disks, complete = 0, 0, true
-    local registeredNodes = 0
-    local now = os.epoch("utc")
-
-    for _, node in pairs(metadata.nodes) do
-      if type(node) == "table" then
-        registeredNodes = registeredNodes + 1
-        local lastSeen = tonumber(node.last_seen) or 0
-
-        if lastSeen > 0 and now >= lastSeen
-          and now - lastSeen <= NODE_STATS_TTL then
-          onlineNodes = onlineNodes + 1
-          disks = disks + (tonumber(node.disks) or 0)
-
-          if node.stats_complete == true then
-            local nodeCapacity = tonumber(node.capacity) or 0
-            local nodeFree = tonumber(node.free) or 0
-
-            if nodeCapacity >= 0 and nodeFree >= 0
-              and nodeCapacity < math.huge and nodeFree < math.huge then
-              capacity = capacity + nodeCapacity
-              free = free + math.min(nodeFree, nodeCapacity)
-            else
-              complete = false
-            end
-          else
-            complete = false
-          end
-        end
-      end
-    end
-
-    if onlineNodes < registeredNodes then complete = false end
-    free = math.min(free, capacity)
-    local used = math.max(0, capacity - free)
-    local usedPercent = capacity > 0 and (used / capacity) * 100 or 0
-
-    return {
-      ok = true,
-      available = onlineNodes > 0 and complete,
-      complete = complete and onlineNodes > 0,
-      capacity = capacity,
-      free = free,
-      used = used,
-      used_percent = usedPercent,
-      online_nodes = onlineNodes,
-      registered_nodes = registeredNodes,
-      disks = disks
-    }
+    return Storage.aggregate(metadata.nodes, os.epoch("utc"), NODE_STATS_TTL)
   end
   return { ok = false, error = "unknown operation" }
 end
