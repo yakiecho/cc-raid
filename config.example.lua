@@ -7,7 +7,7 @@ return {
   request_timeout = 30,
   query_timeout = 2.5,
   connect_timeout = 2.5,
-  startup_delay = 3, -- seconds to wait before the first Master connection check
+  startup_delay = 3, -- minimum response window for the one startup Master handshake
   security = {
     mode = "token", -- off | token | allowlist
     token = "CHANGE-THIS-TO-A-LONG-RANDOM-SECRET",
