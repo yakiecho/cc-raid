@@ -104,7 +104,7 @@ install.lua --github
 
 The installer reads the current GitHub commit and recursive repository tree, then downloads the selected files from that exact commit. It verifies each downloaded file against the size reported by GitHub. Files are staged in `/usr/lib/ccraid.installing`; the active `/usr/lib/ccraid` directory is replaced only after the downloads complete.
 
-When updating an existing installation, the installer preserves the current `config.lua` values and adds missing defaults from `config.example.lua`. It does not replace the computer's root `startup.lua`. On a fresh installation, it offers to run `/usr/lib/ccraid/setup.lua` to configure the computer role and security settings.
+When updating an existing installation, the installer preserves the current `config.lua` values and adds missing defaults from `config.example.lua`. It does not replace the computer's root `startup.lua`. If a Radiance Client unit already exists, the installer stops it before replacing the package and offers to start it again after the update. The unit's enabled/disabled state is preserved. On a fresh installation, it offers to run `/usr/lib/ccraid/setup.lua` to configure the computer role and security settings.
 
 Install or update every participant to the same CC-RAID revision. Configure the Master first, then the Storage Nodes, and finally the Clients.
 
