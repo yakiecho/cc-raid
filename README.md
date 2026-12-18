@@ -78,9 +78,12 @@ Run the compatibility smoke test on a client with the master and storage nodes o
 ```sh
 lua /usr/lib/ccraid/tests/fs-compat.lua
 lua /usr/lib/ccraid/tests/client-events.lua
+lua /usr/lib/ccraid/tests/storage.lua
 ```
 
 The test exercises the mount listing, `open` modes, text and binary writes, `seek`, `attributes`, `find`, `complete`, nested `copy` and `move`, missing-path queries, and copies between local storage and RAID. It creates and removes temporary test files.
+
+The storage test first checks availability aggregation with online, stale and incomplete node reports. It then writes up to 512 KiB of temporary test data, while keeping at least 256 KiB free, verifies read-back and occupancy growth, checks that all registered nodes remain available, and removes the temporary directory. Run it on a client with all storage nodes online. It does not intentionally fill disks to 100%.
 
 ### Error handling on standard CraftOS
 
