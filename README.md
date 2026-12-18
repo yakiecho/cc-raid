@@ -14,8 +14,27 @@ A networked RAID-0 file store for CC:Tweaked.
 - `lib/storage.lua`: validates node reports and aggregates RAID capacity and availability.
 - `raid-shell.lua`: legacy compatibility entrypoint; installs the driver without managing a shell.
 - `setup.lua`: interactive configuration generator.
+- `admin.lua`: authenticated administration CLI for nodes, clients, access lists and metadata backups.
 
 The master stores file metadata and distributes fixed-size chunks across registered storage nodes. Each node writes chunks to its locally mounted disk-drive media. This is intentional: a disk drive's mounted filesystem belongs to the computer hosting that drive, so a remote peripheral call alone does not give the master access to the remote mount path.
+
+## Network and administration guide
+
+The full [network topology, physical wiring, security setup and administration manual](docs/NETWORK-SECURITY-ADMINISTRATION.md) documents the Master/Storage Node/Client layout, wireless and wired modem options, allowlists, startup order, troubleshooting and every admin command.
+
+All participants communicate through Rednet and the Master. Each computer needs its own opened modem. Do not mount Storage Node disks directly from a Client or send storage commands to a node outside the Master RPC path.
+
+For an authenticated admin Client, add its computer ID to `security.admin_ids` on the Master. In `allowlist` mode it must also be in `security.allowed_ids`. Then run these commands on that Client:
+
+```sh
+admin.lua status
+admin.lua nodes
+admin.lua clients
+admin.lua node <storage-node-id>
+admin.lua backup
+```
+
+Access management commands are available in `allowlist` mode: `allow-client`, `deny-client`, `allow-node`, `deny-node`, `grant-admin` and `revoke-admin`. See the full guide for their effect and safety restrictions.
 
 ## Install
 
@@ -143,8 +162,11 @@ Security is selected per installation in `config.lua`:
 - `off`: no application authentication. Use only on a trusted network.
 - `token`: require a shared secret and a per-packet keyed BLAKE3 authenticator.
 - `allowlist`: require the same packet authenticator plus an allowed client ID, and explicitly allowed storage node IDs on the master. On each node, set `master_id` to the master's computer ID.
+- `admin_ids`: separate list of Client computer IDs allowed to call the administration API. In `allowlist` mode an administrator must also be listed in `allowed_ids`.
 
 The shared secret must contain at least 32 bytes of high-entropy random data and must be identical on every participant. Existing short tokens must be replaced on every computer before enabling `token` or `allowlist`. Update the Master, every Storage Node and every Client to the new protocol at the same time; older packages that send a static `packet.token` are not wire-compatible. It is never sent over Rednet. Each authenticated packet includes a UTC timestamp in milliseconds, the sender's computer ID, a unique request ID, the Rednet protocol name and the complete packet contents. CCryptoLib derives a 32-byte BLAKE3 key from the configured secret and computes a keyed BLAKE3 digest. Receivers verify the digest, sender ID and timestamp, then reject duplicate request IDs. The default accepted clock difference is 60 seconds; set `security.window_ms` to a value from 1000 to 300000 if the network needs a different window. Keep participant clocks synchronized. The duplicate-request cache is kept in memory by each receiver. Timestamp checks reject packets outside the configured window; a receiver restart clears its in-memory replay cache, so a captured packet may be replayed during the remaining valid window after that receiver restarts.
+
+In authenticated modes, a Storage Node accepts `put`, `get`, `delete` and status requests only from the computer ID configured as its `master_id`. This prevents a Client that knows the shared token from issuing direct storage RPCs to a node. Use `allowlist` when you also need per-Client and per-Node admission control. See the [administration guide](docs/NETWORK-SECURITY-ADMINISTRATION.md) for the complete trust model.
 
 The BLAKE3 implementation is vendored from [CCryptoLib](https://github.com/migeyel/ccryptolib) under its MIT license. Its `blake3.lua`, `internal/packing.lua` and `internal/util.lua` files are stored under `vendor/ccryptolib`.
 
