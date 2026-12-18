@@ -14,8 +14,6 @@ A networked RAID-0 file store for CC:Tweaked.
 - `lib/storage.lua`: validates node reports and aggregates RAID capacity and availability.
 - `raid-shell.lua`: legacy compatibility entrypoint; installs the driver without managing a shell.
 - `setup.lua`: interactive configuration generator.
-- `install.lua`: transactional installer and updater with GitHub/jsDelivr sources and optional Radiance service registration.
-- `radiance/ccraid-client.service`: Radiance Service Manager unit for the Client filesystem service.
 - `admin.lua`: authenticated administration CLI for nodes, clients, access lists and metadata backups.
 - `docs/NETWORK-SECURITY-ADMINISTRATION.md`: full network topology, installation, security and admin command guide.
 
@@ -43,52 +41,17 @@ Access management commands are available in `allowlist` mode: `allow-client`, `d
 
 ## Install
 
-Run the installer on every Master, Storage Node, and Client computer:
-
-```sh
-wget https://cdn.jsdelivr.net/gh/yakiecho/cc-raid@main/install.lua install.lua
-install.lua
-```
-
-The default source is jsDelivr. To use GitHub raw downloads instead, start the installer with `--github`:
-
-```sh
-install.lua --github
-```
-
-The installer reads the current GitHub commit and recursive file tree, then downloads all selected files from that exact commit. This prevents a single installation from mixing files from different revisions. It stages the package in `/usr/lib/ccraid.installing` and replaces `/usr/lib/ccraid` only after all downloads pass their size checks. Existing `config.lua` values are preserved; new defaults are added from `config.example.lua`. The installer does not overwrite the computer's root `startup.lua`. If a Radiance Client service already exists, the installer stops it before replacing the package and offers to start it again afterward without changing its enable state.
-
-On a fresh installation, the installer offers to run the interactive setup. Select the computer role:
+Copy the complete repository tree to each participating computer. The recommended install directory is `/usr/lib/ccraid`. Configure `config.lua` on each computer:
 
 - Master: `role = "master"`
 - Storage computer: `role = "node"`, with one or more disk drives attached locally
 - Client: `role = "client"`
 
-For an existing installation, rerun the installer to update the package. It preserves the current configuration and does not run setup again. Run `/usr/lib/ccraid/setup.lua` manually only when you intend to replace the current configuration.
+Run `/usr/lib/ccraid/setup.lua` (or `setup.lua` from the repository root) to generate the local config. The path helper resolves package files relative to the installation directory, so the current shell directory does not have to be the CC-RAID directory.
 
-For a standalone CraftOS installation, run `/usr/lib/ccraid/startup.lua` from the computer's existing startup sequence. On a Client it installs the filesystem driver and returns, allowing CraftOS to start the normal shell. On a Master or Storage Node it starts that role's service loop. CC-RAID does not create a prompt or replace the shell.
+For a standalone client, run `startup.lua` with `role = "client"`. It loads the filesystem driver and returns. CraftOS continues its own startup flow and launches the normal shell. CC-RAID does not create a prompt, replace the shell or manage the terminal.
 
-### Radiance integration
-
-When the installer detects the Radiance Service Manager, it installs `ccraid-client.service` into `/etc/radiance/services`. It does not modify Radiance core files.
-
-Configure this computer with `role = "client"` using `/usr/lib/ccraid/setup.lua`. Then enable the service:
-
-```sh
-systemctl daemon-reload
-systemctl enable ccraid-client
-systemctl status ccraid-client
-```
-
-Enabling the service starts it immediately and makes it start with Radiance. It runs `/usr/lib/ccraid/ccraid-client-service.lua` in a managed Multishell tab and installs the filesystem hooks in the shared CraftOS runtime. Stopping the service restores the original `fs` methods:
-
-```sh
-systemctl stop ccraid-client
-systemctl start ccraid-client
-systemctl disable ccraid-client
-```
-
-Do not also load `/usr/lib/ccraid/startup.lua` as a standalone Client startup entry on the same Radiance computer. The managed service owns the Client filesystem hook.
+For a Radiance client, configure the service manager to launch `/usr/lib/ccraid/ccraid-client-service.lua`. The service installs the same hook in the current CraftOS runtime and keeps it active. Stopping the service restores the original `fs` methods. The service does not modify Radiance core files.
 
 Each storage computer must have a modem and at least one disk drive with a data disk inserted. Give each disk a unique label if you want easier identification. Configure the storage node with the master computer ID. The master and node must use the same token when security is enabled.
 
