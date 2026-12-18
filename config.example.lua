@@ -5,6 +5,9 @@ return {
   worker_count = 4,
   lock_timeout = 0,
   request_timeout = 30,
+  query_timeout = 2.5,
+  connect_timeout = 2.5,
+  offline_retry_interval = 5,
   security = {
     mode = "token", -- off | token | allowlist
     token = "CHANGE-THIS-TO-A-LONG-RANDOM-SECRET",
